@@ -1,0 +1,808 @@
+// The 3D board: geometry, tokens, dice, animation and picking.
+// It only draws what it is told; all game logic lives in src/engine.
+
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { LAYOUT, TOKENS, absIndex, spot, startSeat, type Arms, type Layout, type Point } from '../engine/board';
+import { MAX_PLAYERS, isBlocked, isShielded, type GameEvent, type GameState, type PowerKind } from '../engine/game';
+import { sfx } from './audio';
+
+export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
+export const POWER_COLORS: Record<PowerKind, string> = { shield: '#4cc9ff', dash: '#ff8a1f', reroll: '#d16bff' };
+
+const TILT = 0.5;
+const ALL_SEATS = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat);
+const inYard = (): number[] => new Array<number>(TOKENS).fill(-1);
+const IVORY = '#f6f2e9';
+
+// Rotation that turns each die value face-up. Faces are +x 3, -x 4, +y 1, -y 6, +z 2, -z 5.
+const DIE_FACES = [3, 4, 1, 6, 2, 5];
+const DIE_UP: Record<number, [number, number, number]> = {
+  1: [0, 0, 0],
+  2: [-Math.PI / 2, 0, 0],
+  3: [0, 0, Math.PI / 2],
+  4: [0, 0, -Math.PI / 2],
+  5: [Math.PI / 2, 0, 0],
+  6: [Math.PI, 0, 0],
+};
+
+const W = (p: Point, y = 0) => new THREE.Vector3(p.x, y, p.z);
+const groundY = (L: Layout, pos: number) => (pos < 0 ? 0.27 : pos === L.home ? 0.2 : 0.14);
+const easeInOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const easeOut = (k: number) => 1 - (1 - k) ** 3;
+const linear = (k: number) => k;
+
+interface Tween {
+  start: number;
+  dur: number;
+  fn: (k: number) => void;
+  ease: (k: number) => number;
+  done: () => void;
+}
+
+interface Slot {
+  at: THREE.Vector3;
+  scale: number;
+}
+
+export class BoardView {
+  /** Called when the player taps the dice while it is active. */
+  onDice: (() => void) | null = null;
+  /** Called when the player taps a token that is currently pickable. */
+  onToken: ((seat: number, token: number) => void) | null = null;
+  /** Animation speed multiplier. */
+  speed = 1;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+  private raycaster = new THREE.Raycaster();
+  private tweens = new Set<Tween>();
+
+  private layout: Layout = LAYOUT[4];
+  private board = new THREE.Group();
+  private tokens: THREE.Group[][] = [];
+  private pos: number[][] = ALL_SEATS.map(inYard);
+  private active = new Set<number>([0, 1, 2, 3]);
+  private pickable = new Map<string, THREE.Group>();
+  private yardMats: THREE.MeshStandardMaterial[] = [];
+  private tiles = new Map<number, THREE.Group>();
+  private tileIcons = new Map<PowerKind, THREE.Texture>();
+
+  private dice!: THREE.Mesh;
+  private diceSeat = 0;
+  private diceActive = false;
+  private turnSeat = -1;
+
+  private azimuth = 0;
+  private azimuthTarget = 0;
+  private distance = 40;
+  private menuMode = true;
+  private shake = 0;
+  private lastFrame = 0;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Neutral keeps the seat colours saturated; filmic curves wash them out to pastel.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 0.9;
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.4;
+
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2550, 0.45));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
+    sun.position.set(7, 16, 9);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = sc.bottom = -12;
+    sc.right = sc.top = 12;
+    sc.near = 1;
+    sc.far = 40;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.radius = 4;
+    this.scene.add(sun);
+
+    this.scene.add(this.board);
+    this.buildBoard();
+    this.buildTokens();
+    this.buildDice();
+    this.placeAll();
+
+    canvas.addEventListener('pointerdown', (e) => this.handlePointer(e));
+    window.addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => {
+      // A hidden tab gets no animation frames; finish everything so the game never stalls.
+      if (document.hidden) this.flushTweens();
+    });
+    this.resize();
+    this.renderer.setAnimationLoop((now) => this.frame(now));
+    // Browsers stop delivering frames to covered or background windows without
+    // always reporting the page as hidden. Animations gate the game flow, so a
+    // timer keeps them advancing whenever frames dry up.
+    setInterval(() => {
+      const now = performance.now();
+      if (now - this.lastFrame > 300) this.stepTweens(now);
+    }, 150);
+  }
+
+  // ---------------------------------------------------------------- building
+
+  /** Switch between the four-arm and the six-arm board. */
+  private setLayout(arms: Arms): void {
+    if (this.layout.arms === arms) return;
+    this.layout = LAYOUT[arms];
+    const stale = new Set<THREE.BufferGeometry>();
+    this.board.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        stale.add(node.geometry);
+        (node.material as THREE.Material).dispose();
+      }
+    });
+    for (const geo of stale) geo.dispose();
+    this.board.clear();
+    this.buildBoard();
+  }
+
+  private buildBoard(): void {
+    const L = this.layout;
+    const round = L.arms === 6;
+    const mat = (color: string, roughness = 0.55, metalness = 0) =>
+      new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    const add = (geo: THREE.BufferGeometry, material: THREE.Material, at: THREE.Vector3, turn = 0, cast = false) => {
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.copy(at);
+      mesh.rotation.y = -turn;
+      mesh.receiveShadow = true;
+      mesh.castShadow = cast;
+      this.board.add(mesh);
+      return mesh;
+    };
+
+    if (round) {
+      add(new THREE.CylinderGeometry(L.extent + 0.45, L.extent + 0.45, 0.9, 72), mat('#151a3a', 0.35, 0.3), new THREE.Vector3(0, -0.46, 0), 0, true);
+      add(new THREE.CylinderGeometry(L.extent - 0.3, L.extent - 0.3, 0.1, 72), mat('#0d1128', 0.8), new THREE.Vector3(0, -0.04, 0));
+    } else {
+      add(new RoundedBoxGeometry(17, 0.9, 17, 6, 0.45), mat('#151a3a', 0.35, 0.3), new THREE.Vector3(0, -0.46, 0), 0, true);
+      add(new RoundedBoxGeometry(15.5, 0.1, 15.5, 2, 0.05), mat('#0d1128', 0.8), new THREE.Vector3(0, -0.04, 0));
+    }
+
+    const tileGeo = new RoundedBoxGeometry(0.92, 0.14, 0.92, 3, 0.05);
+    const ivory = mat(IVORY, 0.5);
+    const seatMats = SEAT_COLORS.map((c) => mat(c, 0.4));
+    const starGeo = starGeometry(0.34, 0.15);
+    const darkStar = new THREE.MeshStandardMaterial({ color: '#b9b2a2', roughness: 0.6 });
+    const lightStar = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, transparent: true, opacity: 0.85 });
+
+    L.track.forEach((square, abs) => {
+      const seat = startSeat(abs);
+      add(tileGeo, seat >= 0 ? seatMats[seat] : ivory, W(square, 0.07), square.angle);
+      if (L.safe.has(abs)) add(starGeo, seat >= 0 ? lightStar : darkStar, W(square, 0.146));
+    });
+    L.column.forEach((squares, seat) => squares.forEach((square) => add(tileGeo, seatMats[seat], W(square, 0.07), square.angle)));
+
+    const yardGeo = round ? new THREE.CylinderGeometry(2.05, 2.05, 0.2, 48) : new RoundedBoxGeometry(5.72, 0.2, 5.72, 4, 0.1);
+    const panelGeo = round ? new THREE.CylinderGeometry(1.64, 1.64, 0.05, 48) : new RoundedBoxGeometry(4.5, 0.05, 4.5, 3, 0.02);
+    const padGeo = new THREE.CylinderGeometry(round ? 0.46 : 0.5, round ? 0.46 : 0.5, 0.04, 40);
+    this.yardMats = [];
+    for (let seat = 0; seat < L.arms; seat++) {
+      const yardMat = new THREE.MeshStandardMaterial({
+        color: SEAT_COLORS[seat], roughness: 0.4, emissive: SEAT_COLORS[seat], emissiveIntensity: 0,
+      });
+      this.yardMats.push(yardMat);
+      add(yardGeo, yardMat, W(L.yard[seat], 0.1));
+      add(panelGeo, ivory, W(L.yard[seat], 0.215));
+      for (const pad of L.pads[seat]) add(padGeo, seatMats[seat], W(pad, 0.25));
+
+      // Centre triangle for this seat's finished tokens.
+      const [a, b, c] = L.wedge[seat];
+      const shape = new THREE.Shape();
+      shape.moveTo(a.x, a.z);
+      shape.lineTo(b.x, b.z);
+      shape.lineTo(c.x, c.z);
+      const tri = new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: false });
+      tri.rotateX(Math.PI / 2);
+      add(tri, seatMats[seat], new THREE.Vector3(0, 0.2, 0));
+    }
+  }
+
+  private buildTokens(): void {
+    const profile: THREE.Vector2[] = [
+      [0, 0], [0.36, 0], [0.38, 0.05], [0.34, 0.12], [0.21, 0.2], [0.15, 0.42], [0.12, 0.54], [0.2, 0.6], [0.13, 0.65],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    for (let a = -55; a <= 90; a += 12) {
+      const rad = (a * Math.PI) / 180;
+      profile.push(new THREE.Vector2(Math.max(0.2 * Math.cos(rad), 0.001), 0.82 + 0.2 * Math.sin(rad)));
+    }
+    const bodyGeo = new THREE.LatheGeometry(profile, 36);
+    const hitGeo = new THREE.CylinderGeometry(0.52, 0.52, 1.2, 12);
+    const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const ringGeo = new THREE.TorusGeometry(0.46, 0.05, 10, 40);
+    const lockGeo = new THREE.TorusGeometry(0.4, 0.035, 8, 36);
+    const lockMat = new THREE.MeshBasicMaterial({ color: '#ffd24a' });
+    const bubbleGeo = new THREE.SphereGeometry(0.62, 24, 16);
+    const bubbleMat = new THREE.MeshStandardMaterial({
+      color: POWER_COLORS.shield, transparent: true, opacity: 0.28, roughness: 0.1, depthWrite: false,
+      emissive: POWER_COLORS.shield, emissiveIntensity: 0.5,
+    });
+
+    for (const seat of ALL_SEATS) {
+      const bodyMat = new THREE.MeshPhysicalMaterial({
+        color: SEAT_COLORS[seat], roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12,
+      });
+      const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+      const row: THREE.Group[] = [];
+      for (let i = 0; i < TOKENS; i++) {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.castShadow = true;
+        const hit = new THREE.Mesh(hitGeo, hitMat);
+        hit.position.y = 0.6;
+        hit.userData = { seat, token: i };
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.04;
+        ring.visible = false;
+        const bubble = new THREE.Mesh(bubbleGeo, bubbleMat);
+        bubble.position.y = 0.5;
+        bubble.visible = false;
+        // Gold band shown while the token stands in a block.
+        const lock = new THREE.Mesh(lockGeo, lockMat);
+        lock.rotation.x = Math.PI / 2;
+        lock.position.y = 0.03;
+        lock.visible = false;
+        group.add(body, hit, ring, bubble, lock);
+        group.userData = { hit, ring, bubble, lock };
+        this.scene.add(group);
+        row.push(group);
+      }
+      this.tokens.push(row);
+    }
+  }
+
+  private buildDice(): void {
+    const mats = DIE_FACES.map((value) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#fffdf7';
+      g.fillRect(0, 0, 128, 128);
+      g.fillStyle = value === 1 || value === 6 ? '#e5383b' : '#1b1f3b';
+      const dots: Record<number, [number, number][]> = {
+        1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]],
+        5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]],
+      };
+      for (const [x, y] of dots[value]) {
+        g.beginPath();
+        g.arc(32 + x * 32, 32 + y * 32, value === 1 ? 17 : 11, 0, Math.PI * 2);
+        g.fill();
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshPhysicalMaterial({ map, roughness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+    });
+    this.dice = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 5, 0.17), mats);
+    this.dice.castShadow = true;
+    this.dice.userData = { dice: true };
+    this.dice.position.copy(this.diceHome(0));
+    this.scene.add(this.dice);
+  }
+
+  private tileIcon(kind: PowerKind): THREE.Texture {
+    let tex = this.tileIcons.get(kind);
+    if (tex) return tex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = POWER_COLORS[kind];
+    g.beginPath();
+    g.arc(64, 64, 58, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = g.strokeStyle = '#ffffff';
+    g.lineWidth = 9;
+    g.lineJoin = g.lineCap = 'round';
+    g.beginPath();
+    if (kind === 'shield') {
+      g.moveTo(64, 26);
+      g.lineTo(96, 38);
+      g.quadraticCurveTo(96, 84, 64, 102);
+      g.quadraticCurveTo(32, 84, 32, 38);
+      g.closePath();
+      g.fill();
+    } else if (kind === 'dash') {
+      g.moveTo(74, 22);
+      g.lineTo(38, 70);
+      g.lineTo(62, 70);
+      g.lineTo(52, 106);
+      g.lineTo(90, 56);
+      g.lineTo(66, 56);
+      g.closePath();
+      g.fill();
+    } else {
+      g.roundRect(34, 34, 60, 60, 12);
+      g.stroke();
+      for (const [x, y] of [[50, 50], [78, 78], [64, 64]]) {
+        g.beginPath();
+        g.arc(x, y, 6, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.tileIcons.set(kind, tex);
+    return tex;
+  }
+
+  private addTile(abs: number, kind: PowerKind): THREE.Group {
+    const group = new THREE.Group();
+    const disc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.4, 0.04, 32),
+      new THREE.MeshStandardMaterial({ color: POWER_COLORS[kind], emissive: POWER_COLORS[kind], emissiveIntensity: 0.9 }),
+    );
+    disc.position.y = 0.16;
+    const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tileIcon(kind), depthWrite: false }));
+    icon.scale.setScalar(0.62);
+    icon.position.y = 0.72;
+    group.add(disc, icon);
+    group.userData = { icon };
+    group.position.copy(W(this.layout.track[abs]));
+    this.scene.add(group);
+    this.tiles.set(abs, group);
+    return group;
+  }
+
+  private removeTile(abs: number): void {
+    const group = this.tiles.get(abs);
+    if (!group) return;
+    this.tiles.delete(abs);
+    this.scene.remove(group);
+  }
+
+  // ------------------------------------------------------------------ layout
+
+  private diceHome(seat: number): THREE.Vector3 {
+    return W(this.layout.yard[seat] ?? this.layout.yard[0], 0.74);
+  }
+
+  /** Target position and size of every token, fanning out tokens that share a square. */
+  private slots(): Map<THREE.Group, Slot> {
+    const L = this.layout;
+    const out = new Map<THREE.Group, Slot>();
+    const shared = new Map<string, [number, number][]>();
+    for (const seat of this.active) {
+      for (let i = 0; i < TOKENS; i++) {
+        const p = this.pos[seat][i];
+        if (p < 0 || p === L.home) {
+          out.set(this.tokens[seat][i], { at: W(spot(L, seat, p, i), groundY(L, p)), scale: p < 0 ? 1 : 0.62 });
+          continue;
+        }
+        const key = p <= L.lastTrack ? `t${absIndex(L, seat, p)}` : `h${seat}:${p}`;
+        if (!shared.has(key)) shared.set(key, []);
+        shared.get(key)!.push([seat, i]);
+      }
+    }
+    for (const group of shared.values()) {
+      group.forEach(([seat, i], k) => {
+        const at = W(spot(L, seat, this.pos[seat][i], i), 0.14);
+        if (group.length > 1) {
+          const angle = (k / group.length) * Math.PI * 2 + Math.PI / 4;
+          at.x += Math.cos(angle) * 0.24;
+          at.z += Math.sin(angle) * 0.24;
+        }
+        out.set(this.tokens[seat][i], { at, scale: group.length > 1 ? 0.7 : 1 });
+      });
+    }
+    return out;
+  }
+
+  private placeAll(): void {
+    for (const seat of ALL_SEATS) for (const t of this.tokens[seat]) t.visible = this.active.has(seat);
+    for (const [token, slot] of this.slots()) {
+      token.position.copy(slot.at);
+      token.scale.setScalar(slot.scale);
+      token.rotation.set(0, 0, 0);
+    }
+  }
+
+  private async settle(): Promise<void> {
+    const moves: Promise<void>[] = [];
+    for (const [token, slot] of this.slots()) {
+      if (token.position.distanceToSquared(slot.at) < 1e-5 && Math.abs(token.scale.x - slot.scale) < 1e-3) continue;
+      const from = token.position.clone();
+      const scale = token.scale.x;
+      moves.push(this.tween(140, (k) => {
+        token.position.lerpVectors(from, slot.at, k);
+        token.scale.setScalar(scale + (slot.scale - scale) * k);
+      }));
+    }
+    await Promise.all(moves);
+  }
+
+  // ------------------------------------------------------------- public API
+
+  /** Show the idle, slowly orbiting board behind the menus. */
+  showMenu(): void {
+    this.menuMode = true;
+    this.turnSeat = -1;
+    this.flushTweens();
+    this.setLayout(4);
+    this.active = new Set([0, 1, 2, 3]);
+    this.pos = ALL_SEATS.map(inYard);
+    this.setPickable(-1, []);
+    this.setDiceActive(false);
+    for (const abs of [...this.tiles.keys()]) this.removeTile(abs);
+    for (const row of this.tokens) for (const t of row) t.userData.bubble.visible = t.userData.lock.visible = false;
+    this.placeAll();
+    this.resize();
+  }
+
+  /** Start showing a game from the given seat's point of view. */
+  startGame(state: GameState, viewSeat: number): void {
+    this.flushTweens();
+    for (const abs of [...this.tiles.keys()]) this.removeTile(abs);
+    this.setLayout(state.arms);
+    this.menuMode = false;
+    this.active = new Set(state.players.map((p) => p.seat));
+    // Each player looks along their own arm, with their yard to its left.
+    this.azimuthTarget = -Math.PI / 2 - viewSeat * ((2 * Math.PI) / state.arms);
+    // Rotate the short way round from wherever the menu orbit left the camera.
+    this.azimuth = this.azimuthTarget + Math.atan2(Math.sin(this.azimuth - this.azimuthTarget), Math.cos(this.azimuth - this.azimuthTarget));
+    this.sync(state);
+    this.resize();
+  }
+
+  /** Snap everything to match a game state exactly. */
+  sync(state: GameState): void {
+    for (const p of state.players) {
+      this.pos[p.seat] = p.tokens.slice();
+      p.tokens.forEach((_, i) => {
+        const marks = this.tokens[p.seat][i].userData;
+        marks.bubble.visible = isShielded(state, p, i);
+        marks.lock.visible = isBlocked(state, p, i);
+      });
+    }
+    this.placeAll();
+    const wanted = new Map(state.tiles.map((t) => [t.abs, t.kind]));
+    for (const abs of [...this.tiles.keys()]) if (!wanted.has(abs)) this.removeTile(abs);
+    for (const [abs, kind] of wanted) if (!this.tiles.has(abs)) this.addTile(abs, kind);
+    const seat = state.players[state.turn].seat;
+    this.turnSeat = state.phase === 'over' ? -1 : seat;
+    this.diceSeat = seat;
+    this.dice.position.copy(this.diceHome(seat));
+    this.dice.scale.setScalar(1);
+    if (state.die) this.dice.rotation.set(...DIE_UP[state.die]);
+  }
+
+  setDiceActive(on: boolean): void {
+    this.diceActive = on;
+    if (!on) {
+      this.dice.scale.setScalar(1);
+      this.dice.position.y = this.diceHome(this.diceSeat).y;
+    }
+  }
+
+  setPickable(seat: number, tokens: number[]): void {
+    for (const token of this.pickable.values()) {
+      token.userData.ring.visible = false;
+      token.position.y = token.userData.baseY;
+    }
+    this.pickable.clear();
+    for (const i of tokens) {
+      const token = this.tokens[seat][i];
+      token.userData.ring.visible = true;
+      token.userData.baseY = groundY(this.layout, this.pos[seat][i]);
+      this.pickable.set(`${seat}:${i}`, token);
+    }
+  }
+
+  /** Animate a batch of engine events, then snap to the resulting state. */
+  async play(events: GameEvent[], state: GameState, onEvent?: (e: GameEvent) => void): Promise<void> {
+    for (const e of events) {
+      onEvent?.(e);
+      if (!document.hidden) await this.animate(e);
+    }
+    this.sync(state);
+  }
+
+  // -------------------------------------------------------------- animation
+
+  private tween(ms: number, fn: (k: number) => void, ease: (k: number) => number = easeInOut): Promise<void> {
+    if (document.hidden) {
+      fn(1);
+      return Promise.resolve();
+    }
+    return new Promise((done) => {
+      this.tweens.add({ start: performance.now(), dur: ms / this.speed, fn, ease, done });
+    });
+  }
+
+  private wait(ms: number): Promise<void> {
+    return this.tween(ms, () => {});
+  }
+
+  private flushTweens(): void {
+    for (const t of [...this.tweens]) {
+      this.tweens.delete(t);
+      t.fn(1);
+      t.done();
+    }
+  }
+
+  private async animate(e: GameEvent): Promise<void> {
+    switch (e.type) {
+      case 'roll':
+        return this.rollDice(e.seat, e.value);
+      case 'move':
+        return this.hop(e.seat, e.token, e.from, e.to, !!e.dash);
+      case 'capture':
+        return this.sendHome(e.seat, e.token);
+      case 'home': {
+        const token = this.tokens[e.seat][e.token];
+        this.burst(token.position.clone().setY(0.8), [SEAT_COLORS[e.seat], '#ffffff', '#ffe066'], 40, 4);
+        sfx.home();
+        return this.wait(260);
+      }
+      case 'power': {
+        const token = this.tokens[e.seat][e.token];
+        this.burst(token.position.clone().setY(0.6), [POWER_COLORS[e.kind], '#ffffff'], 26, 3);
+        this.removeTile(e.abs);
+        if (e.kind === 'shield') token.userData.bubble.visible = true;
+        sfx.power();
+        return this.wait(260);
+      }
+      case 'spawn': {
+        const tile = this.addTile(e.abs, e.kind);
+        return this.tween(260, (k) => tile.scale.setScalar(Math.max(k, 0.001)), easeOut);
+      }
+      case 'pass':
+        return this.wait(520);
+      case 'turn':
+        this.turnSeat = e.seat;
+        return e.extra ? this.wait(120) : this.moveDice(e.seat);
+      case 'win':
+        this.turnSeat = -1;
+        sfx.win();
+        for (let i = 0; i < 6; i++) {
+          const at = new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 2, (Math.random() - 0.5) * 10);
+          this.burst(at, [...e.seats.map((s) => SEAT_COLORS[s]), '#ffffff', '#ffe066'], 60, 6);
+        }
+        return this.wait(900);
+    }
+  }
+
+  private async moveDice(seat: number): Promise<void> {
+    if (seat === this.diceSeat) return;
+    const from = this.dice.position.clone();
+    const to = this.diceHome(seat);
+    this.diceSeat = seat;
+    await this.tween(300, (k) => {
+      this.dice.position.lerpVectors(from, to, k);
+      this.dice.position.y += Math.sin(Math.PI * k) * 1.6;
+    });
+  }
+
+  private async rollDice(seat: number, value: number): Promise<void> {
+    await this.moveDice(seat);
+    sfx.roll();
+    const [tx, ty, tz] = DIE_UP[value];
+    const spin = () => Math.PI * 2 * (1 + Math.floor(Math.random() * 2)) * (Math.random() < 0.5 ? -1 : 1);
+    const sx = tx + spin();
+    const sy = ty + spin();
+    const sz = tz + spin();
+    const base = this.diceHome(seat).y;
+    await this.tween(620, (k) => {
+      this.dice.rotation.set(sx + (tx - sx) * k, sy + (ty - sy) * k, sz + (tz - sz) * k);
+      // One tall bounce followed by a small one.
+      const arc = k < 0.7 ? Math.sin((k / 0.7) * Math.PI) * 1.5 : Math.sin(((k - 0.7) / 0.3) * Math.PI) * 0.25;
+      this.dice.position.y = base + arc;
+    }, easeOut);
+    sfx.land(value);
+    await this.wait(240);
+  }
+
+  private async hop(seat: number, i: number, from: number, to: number, dash: boolean): Promise<void> {
+    const L = this.layout;
+    const token = this.tokens[seat][i];
+    token.userData.lock.visible = false;
+    const steps: number[] = [];
+    if (from < 0) steps.push(0);
+    else for (let p = from + 1; p <= to; p++) steps.push(p);
+    for (const p of steps) {
+      const a = token.position.clone();
+      const b = W(spot(L, seat, p, i), groundY(L, p));
+      const scale = token.scale.x;
+      const target = p === L.home ? 0.62 : 1;
+      await this.tween(dash ? 70 : 125, (k) => {
+        token.position.lerpVectors(a, b, k);
+        token.position.y += Math.sin(Math.PI * k) * (from < 0 ? 1.1 : 0.5);
+        token.scale.setScalar(scale + (target - scale) * k);
+      }, linear);
+      sfx.tick(p);
+    }
+    this.pos[seat][i] = to;
+    await this.settle();
+  }
+
+  private async sendHome(seat: number, i: number): Promise<void> {
+    const token = this.tokens[seat][i];
+    const from = token.position.clone();
+    this.pos[seat][i] = -1;
+    const to = W(spot(this.layout, seat, -1, i), groundY(this.layout, -1));
+    this.burst(from.clone().setY(0.6), [SEAT_COLORS[seat], '#ffffff'], 34, 4);
+    this.shake = 0.35;
+    sfx.capture();
+    const scale = token.scale.x;
+    await this.tween(520, (k) => {
+      token.position.lerpVectors(from, to, k);
+      token.position.y += Math.sin(Math.PI * k) * 3;
+      token.rotation.z = Math.PI * 2 * k;
+      token.scale.setScalar(scale + (1 - scale) * k);
+    });
+    token.rotation.z = 0;
+    token.userData.bubble.visible = false;
+    await this.settle();
+  }
+
+  private burst(at: THREE.Vector3, colors: string[], count: number, power: number): void {
+    if (document.hidden) return;
+    const positions = new Float32Array(count * 3);
+    const tint = new Float32Array(count * 3);
+    const velocity: THREE.Vector3[] = [];
+    const c = new THREE.Color();
+    for (let n = 0; n < count; n++) {
+      velocity.push(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(power * (0.4 + Math.random() * 0.6)));
+      c.set(colors[n % colors.length]);
+      tint.set([c.r, c.g, c.b], n * 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    const mat = new THREE.PointsMaterial({ size: 0.2, vertexColors: true, transparent: true, depthWrite: false });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    this.scene.add(points);
+    void this.tween(900, (k) => {
+      const t = k * 0.9;
+      velocity.forEach((v, n) => {
+        positions[n * 3] = at.x + v.x * t;
+        positions[n * 3 + 1] = Math.max(at.y + v.y * t - 5 * t * t, 0.05);
+        positions[n * 3 + 2] = at.z + v.z * t;
+      });
+      geo.attributes.position.needsUpdate = true;
+      mat.opacity = 1 - k * k;
+    }, linear).then(() => {
+      this.scene.remove(points);
+      geo.dispose();
+      mat.dispose();
+    });
+  }
+
+  // ------------------------------------------------------------ frame + input
+
+  private stepTweens(now: number): void {
+    for (const t of [...this.tweens]) {
+      const k = Math.min(1, (now - t.start) / t.dur);
+      t.fn(t.ease(k));
+      if (k >= 1) {
+        this.tweens.delete(t);
+        t.done();
+      }
+    }
+  }
+
+  private frame(now: number): void {
+    this.lastFrame = now;
+    this.stepTweens(now);
+
+    const beat = now / 1000;
+    for (const token of this.pickable.values()) {
+      const bounce = Math.abs(Math.sin(beat * 5));
+      token.position.y = token.userData.baseY + bounce * 0.2;
+      token.userData.ring.scale.setScalar(1 + bounce * 0.25);
+    }
+    if (this.diceActive) {
+      this.dice.position.y = this.diceHome(this.diceSeat).y + Math.abs(Math.sin(beat * 4)) * 0.3;
+      this.dice.scale.setScalar(1.08 + Math.sin(beat * 8) * 0.05);
+    }
+    this.yardMats.forEach((m, seat) => {
+      const target = seat === this.turnSeat ? 0.28 + Math.sin(beat * 4) * 0.14 : 0;
+      m.emissiveIntensity += (target - m.emissiveIntensity) * 0.15;
+    });
+    for (const tile of this.tiles.values()) {
+      tile.userData.icon.position.y = 0.72 + Math.sin(beat * 2.5 + tile.position.x) * 0.08;
+    }
+
+    if (this.menuMode) this.azimuth += 0.0016;
+    else this.azimuth += (this.azimuthTarget - this.azimuth) * 0.08;
+    this.shake *= 0.88;
+    this.aimCamera(this.camera, this.distance, this.azimuth);
+    if (this.shake > 0.005) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shake;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake;
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private aimCamera(camera: THREE.PerspectiveCamera, distance: number, azimuth: number): void {
+    camera.position.set(
+      distance * Math.sin(TILT) * Math.sin(azimuth),
+      distance * Math.cos(TILT),
+      distance * Math.sin(TILT) * Math.cos(azimuth),
+    );
+    camera.lookAt(0, 0, 0);
+  }
+
+  private resize(): void {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+
+    // Find the closest camera distance that keeps the whole board inside the
+    // screen, leaving room for the player panels above and below in portrait.
+    const portrait = w < h;
+    const maxX = portrait ? 0.98 : 0.9;
+    const maxY = this.menuMode ? 0.6 : portrait ? 0.7 : 0.86;
+    const probe = this.camera.clone();
+    // The camera is probed at azimuth 0, but the board is seen from any side, so
+    // the six-arm board is treated as the circle it sweeps out.
+    const reach = this.layout.extent;
+    const rim: [number, number][] = this.layout.arms === 4
+      ? [[-reach, -reach], [-reach, reach], [reach, -reach], [reach, reach]]
+      : Array.from({ length: 16 }, (_, k) => [reach * Math.cos((k * Math.PI) / 8), reach * Math.sin((k * Math.PI) / 8)]);
+    const corners = rim.flatMap(([x, z]) => [0, 1.2].map((y) => new THREE.Vector3(x, y, z)));
+    const fits = (distance: number) => {
+      this.aimCamera(probe, distance, 0);
+      probe.updateMatrixWorld();
+      return corners.every((c) => {
+        const p = c.clone().project(probe);
+        return Math.abs(p.x) <= maxX && Math.abs(p.y) <= maxY;
+      });
+    };
+    let lo = 8;
+    let hi = 160;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    this.distance = hi;
+  }
+
+  private handlePointer(e: PointerEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const targets: THREE.Object3D[] = [this.dice];
+    for (const token of this.pickable.values()) targets.push(token.userData.hit);
+    for (const hit of this.raycaster.intersectObjects(targets, false)) {
+      const data = hit.object.userData;
+      if (data.dice) {
+        if (this.diceActive) this.onDice?.();
+        return;
+      }
+      this.onToken?.(data.seat, data.token);
+      return;
+    }
+  }
+}
+
+function starGeometry(outer: number, inner: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? inner : outer;
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
