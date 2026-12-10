@@ -1,0 +1,27 @@
+// What the Worker and its Durable Objects have in common.
+
+import type { Setup } from '../../src/table/table';
+import type { Matchmaker } from './matchmaker';
+import type { TableRoom } from './room';
+
+export interface Env {
+  TABLE: DurableObjectNamespace<TableRoom>;
+  MATCH: DurableObjectNamespace<Matchmaker>;
+  DB: D1Database;
+}
+
+/** What the Worker tells a table about a connection it passes on. */
+export interface Pass {
+  setup: Setup;
+  /** A room is being made: the table must be unused. */
+  create?: boolean;
+  /** A table that must be there already: a room joined by its number, or a game being come back to. */
+  find?: boolean;
+  /** The place matchmaking counted for this player. */
+  ticket?: string;
+}
+
+export const PASS_HEADER = 'x-ludo-pass';
+
+/** The one matchmaker. It does a few microseconds of work per player, so one copes with a very busy game. */
+export const matchmaker = (env: Env): DurableObjectStub<Matchmaker> => env.MATCH.get(env.MATCH.idFromName('all'));

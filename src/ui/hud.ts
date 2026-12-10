@@ -3,10 +3,11 @@
 import { LEVELS } from '../ai/bots';
 import { CAST, type BotId } from '../ai/cast';
 import { winChances } from '../ai/features';
-import { homeCount, standings, type GameState } from '../engine/game';
+import { homeCount, isOut, standings, type GameState } from '../engine/game';
+import type { Link } from '../table/protocol';
 import type { SeatInfo } from '../session';
 import { sfx } from '../view/audio';
-import { SEAT_COLORS } from '../view/scene';
+import { SEAT_COLORS, type ScreenRect } from '../view/scene';
 import { h } from './dom';
 
 // Where each player's panel sits, going clockwise from the viewer's own seat.
@@ -15,6 +16,12 @@ const SLOTS: Record<number, string[]> = {
   6: ['bl', 'ml', 'tl', 'tr', 'mr', 'br'],
 };
 const EMOTES = ['👍', '😂', '😮', '😭', '🔥', '🙏'];
+/** Heights in CSS pixels of the things drawn above and below the board; styles.css lays them out to match. */
+const BAR = 46;
+const PANEL_ROW = 64;
+const EMOTE_BAR = 58;
+/** From this width up the top bar's buttons fit between the two top panels instead of above them. */
+const WIDE = 560;
 
 export interface HudHandlers {
   onLeave: () => void;
@@ -30,19 +37,27 @@ interface Panel {
   chance: HTMLElement;
   status: HTMLElement;
   sub: HTMLElement;
+  /** What the line under the name says while nothing is wrong. */
+  about: string;
 }
 
 export class Hud {
   private panels = new Map<number, Panel>();
   private toasts = h('div', { class: 'toasts' });
+  private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
+  /** Rows of panels above the board, and whether the emote bar is shown below it. */
+  private rowsAbove = 1;
+  private hasEmotes = false;
 
   constructor(private root: HTMLElement) {}
 
   mount(seats: SeatInfo[], viewSeat: number, state: GameState, handlers: HudHandlers): void {
     this.seats = seats;
     this.toWin = state.rules.tokensToWin;
+    this.rowsAbove = state.arms === 6 ? 2 : 1;
+    this.hasEmotes = !!handlers.onEmote;
     this.panels.clear();
     this.toasts.replaceChildren();
     const nodes: HTMLElement[] = [];
@@ -52,17 +67,19 @@ export class Hud {
       const pips = h('div', { class: 'pips' });
       const chance = h('span', { class: 'chance', title: 'Estimated chance of winning' });
       const status = h('div', { class: 'status' });
-      const sub = h('div', { class: 'sub' }, this.subtitle(info, state, viewSeat));
+      const about = this.subtitle(info, state, viewSeat);
+      const sub = h('div', { class: 'sub' }, about);
       const root = h(
         'div',
         { class: `panel ${corner}`, style: `--c:${SEAT_COLORS[info.seat]}` },
         this.avatar(info, handlers),
-        h('div', { class: 'who' }, h('div', { class: 'name' }, info.name), sub, h('div', { class: 'meta' }, pips, chance)),
-        status,
+        // The hint ("Tap to roll") takes the place of the line under the name, so it can never end up under another control.
+        h('div', { class: 'who' }, h('div', { class: 'name' }, info.name), sub, status, h('div', { class: 'meta' }, pips, chance)),
       );
-      this.panels.set(info.seat, { root, pips, chance, status, sub });
+      this.panels.set(info.seat, { root, pips, chance, status, sub, about });
       nodes.push(root);
     }
+    this.note = h('div', { class: 'banner', hidden: true });
 
     let fast = false;
     const speedBtn = h('button', { class: 'chip', title: 'Animation speed', onclick: () => {
@@ -85,10 +102,17 @@ export class Hud {
       nodes.push(h('div', { class: 'emotes' }, ...EMOTES.map((e) =>
         h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e))));
     }
-    nodes.push(this.toasts);
+    nodes.push(this.toasts, this.note);
     this.root.replaceChildren(...nodes);
     this.root.classList.toggle('six', state.arms === 6);
     this.update(state);
+    for (const info of seats) if (info.link) this.setLink(info.seat, info.link);
+  }
+
+  /** A message across the top of the game for as long as something is being sorted out. Null takes it away. */
+  banner(text: string | null): void {
+    this.note.hidden = !text;
+    this.note.textContent = text ?? '';
   }
 
   private avatar(info: SeatInfo, handlers: HudHandlers): HTMLElement {
@@ -101,16 +125,38 @@ export class Hud {
 
   private subtitle(info: SeatInfo, state: GameState, viewSeat: number): string {
     const team = state.rules.teams ? (info.seat % 2 === 0 ? 'Team A · ' : 'Team B · ') : '';
-    if (info.kind === 'bot') return `${team}Bot${info.level ? ` · ${LEVELS[info.level].name}` : ''}`;
+    if (info.kind === 'bot') return `${team}🤖${info.level ? ` ${LEVELS[info.level].name}` : ''}`;
     // With several people on one phone, only the seat the board is turned towards is 'You'.
     return `${team}${info.owner !== 'local' ? 'Online' : info.seat === viewSeat ? 'You' : 'On this phone'}`;
+  }
+
+  /**
+   * Space the board must leave free, in CSS pixels, when the panels sit above
+   * and below it: the top bar and the panel rows above, one panel row and the
+   * emote bar below, plus the device's own safe areas.
+   */
+  insets(): { top: number; bottom: number } {
+    const style = getComputedStyle(this.root);
+    const safeTop = parseFloat(style.paddingTop) || 0;
+    const safeBottom = parseFloat(style.paddingBottom) || 0;
+    const panels = this.rowsAbove * PANEL_ROW;
+    const above = window.innerWidth >= WIDE ? Math.max(BAR, panels) : BAR + panels;
+    return { top: safeTop + above + 16, bottom: safeBottom + PANEL_ROW + (this.hasEmotes ? EMOTE_BAR : 0) + 16 };
+  }
+
+  /** Tell the panels where the board is on screen, so they can sit right against it. */
+  setBoard(board: ScreenRect): void {
+    this.root.style.setProperty('--board-top', `${Math.round(board.top)}px`);
+    this.root.style.setProperty('--board-bottom', `${Math.round(board.bottom)}px`);
   }
 
   update(state: GameState): void {
     const chances = winChances(state);
     state.players.forEach((p, i) => {
       const panel = this.panels.get(p.seat);
-      if (panel) panel.chance.textContent = `${Math.round(chances[i] * 100)}%`;
+      if (!panel) return;
+      if (isOut(state, p.seat)) this.setLeft(p.seat);
+      else panel.chance.textContent = `${Math.round(chances[i] * 100)}%`;
     });
     for (const p of state.players) {
       const panel = this.panels.get(p.seat);
@@ -124,20 +170,38 @@ export class Hud {
   setTurn(seat: number): void {
     for (const [s, panel] of this.panels) {
       panel.root.classList.toggle('active', s === seat);
-      panel.status.textContent = '';
+      this.setHint(panel, '');
     }
   }
 
   hint(seat: number, text: string): void {
     const panel = this.panels.get(seat);
-    if (panel) panel.status.textContent = text;
+    if (panel) this.setHint(panel, text);
   }
 
-  setAway(seat: number): void {
+  private setHint(panel: Panel, text: string): void {
+    panel.status.textContent = text;
+    panel.root.classList.toggle('hinting', !!text);
+  }
+
+  /** Mark a player who is out of the game: greyed, struck through and stamped, so nobody waits for them. */
+  setLeft(seat: number): void {
     const panel = this.panels.get(seat);
-    if (!panel) return;
-    panel.root.classList.add('away');
-    panel.sub.textContent = 'Left · bot playing';
+    if (!panel || panel.root.classList.contains('left')) return;
+    panel.root.classList.add('left');
+    panel.root.classList.remove('active', 'away');
+    panel.sub.textContent = 'Left the game';
+    panel.chance.textContent = '';
+    this.setHint(panel, '');
+    panel.root.append(h('span', { class: 'left-stamp' }, '🚪 LEFT'));
+  }
+
+  /** Show whether a person's phone is connected: fine, lost and expected back, or gone with a bot playing for them. */
+  setLink(seat: number, link: Link): void {
+    const panel = this.panels.get(seat);
+    if (!panel || panel.root.classList.contains('left')) return;
+    panel.root.classList.toggle('away', link !== 'ok');
+    panel.sub.textContent = link === 'lost' ? '📶 Connecting…' : link === 'cover' ? '🤖 Playing for them' : panel.about;
   }
 
   toast(text: string): void {
@@ -158,14 +222,19 @@ export class Hud {
   /** Result card with final standings. */
   result(state: GameState, extra: Node[], actions: Node[]): void {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
-    const title = state.winners.map(name).join(' & ') + (state.winners.length > 1 ? ' win!' : ' wins!');
+    // With one person on this phone the result can be said to them directly, which names alone cannot do among strangers.
+    const mine = this.seats.filter((s) => s.kind === 'human' && s.owner === 'local');
+    const title = mine.length === 1 && state.winners.includes(mine[0].seat)
+      ? (state.winners.length > 1 ? '🏆 Your team wins!' : '🏆 You win!')
+      : state.winners.map(name).join(' & ') + (state.winners.length > 1 ? ' win!' : ' wins!');
     const rows = standings(state).map((seat, i) => {
       const p = state.players.find((x) => x.seat === seat)!;
-      return h('div', { class: 'rank', style: `--c:${SEAT_COLORS[seat]}` },
-        h('span', { class: 'place' }, state.winners.includes(seat) ? '🏆' : `${i + 1}`),
+      const left = isOut(state, seat);
+      return h('div', { class: left ? 'rank gone' : 'rank', style: `--c:${SEAT_COLORS[seat]}` },
+        h('span', { class: 'place' }, left ? '🚪' : state.winners.includes(seat) ? '🏆' : `${i + 1}`),
         h('span', { class: 'dot' }),
         h('span', { class: 'rname' }, name(seat)),
-        h('span', { class: 'rhome' }, `${homeCount(state, p)} home`),
+        h('span', { class: 'rhome' }, left ? 'Left' : `${homeCount(state, p)} home`),
       );
     });
     this.root.append(h('div', { class: 'screen' },

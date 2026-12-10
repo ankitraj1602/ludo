@@ -5,31 +5,37 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "server": "wrangler dev --config server/wrangler.jsonc",
+    "server:db": "wrangler d1 migrations apply ludo-nova --local --config server/wrangler.jsonc",
+    "server:test": "tsx scripts/servertest.ts",
+    "server:deploy": "wrangler deploy --config server/wrangler.jsonc",
     "android": "npm run build && cap sync android",
     "android:open": "cap open android",
     "arena": "tsx scripts/arena.ts",
     "train": "tsx scripts/train.ts",
-    "tune": "tsx scripts/tune.ts"
+    "tune": "tsx scripts/tune.ts",
+    "matchsim": "tsx scripts/matchsim.ts"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.1.0",
     "@capacitor/share": "^9.0.2",
-    "peerjs": "^1.5.5",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.0",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.0"
   }
 }

@@ -5,13 +5,50 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { LAYOUT, TOKENS, absIndex, spot, startSeat, type Arms, type Layout, type Point } from '../engine/board';
-import { MAX_PLAYERS, isBlocked, isShielded, type GameEvent, type GameState, type PowerKind } from '../engine/game';
+import { MAX_PLAYERS, isBlocked, isOut, isShielded, type GameEvent, type GameState, type PowerKind } from '../engine/game';
 import { sfx } from './audio';
 
 export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
 export const POWER_COLORS: Record<PowerKind, string> = { shield: '#4cc9ff', dash: '#ff8a1f', reroll: '#d16bff' };
 
-const TILT = 0.5;
+/** How far the camera leans back from straight overhead, in radians: less on a tall screen, where every row of pixels counts. */
+const TILT_TALL = 0.26;
+const TILT_WIDE = 0.45;
+/** From this width-to-height ratio up, the player panels sit beside the board instead of above and below it. */
+export const SIDE_LAYOUT_ASPECT = 1.5;
+/**
+ * Half-width of the playing surface (four arms) or its radius (six arms). The
+ * board is fitted to this; the dark rim beyond it may run off the screen.
+ */
+const SURFACE: Record<Arms, number> = { 4: 7.85, 6: 9.55 };
+/** A tap this close to a token, in CSS pixels, picks it. Half of the 48dp minimum touch target. */
+const TAP_RADIUS = 28;
+/**
+ * A phone screen is far taller than a square board. So in a game the board is
+ * drawn taller than its true shape, to fill the height it is given, up to this
+ * many times. That fills an ordinary phone (9:19.5 to 9:20). A narrower screen,
+ * such as the cover of a folding phone, stops here and leaves the rest empty:
+ * stretched any further, the board stops looking like a Ludo board.
+ */
+const TALLEST = 1.75;
+/** The board takes its taller shape over the last part of its turn towards the player, in radians. */
+const STRETCH_WITHIN = 0.2;
+const ORIGIN = new THREE.Vector3();
+/** The colour of the yard of a player who has left. */
+const LEFT_COLOR = '#565869';
+/** Working matrices for the frame loop, so that it allocates nothing. */
+const SQUEEZE = new THREE.Matrix4();
+const TURN = new THREE.Matrix4();
+/** How far the idle board behind the menus turns to either side, in radians. */
+const MENU_SWAY = 0.12;
+
+/** A rectangle on screen, in CSS pixels from the top-left corner. */
+export interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
 const ALL_SEATS = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat);
 const inYard = (): number[] => new Array<number>(TOKENS).fill(-1);
 const IVORY = '#f6f2e9';
@@ -53,11 +90,12 @@ export class BoardView {
   onToken: ((seat: number, token: number) => void) | null = null;
   /** Animation speed multiplier. */
   speed = 1;
+  /** Called whenever the board has been re-fitted to the screen, with the space it now covers. */
+  onFit: ((board: ScreenRect) => void) | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
-  private raycaster = new THREE.Raycaster();
   private tweens = new Set<Tween>();
 
   private layout: Layout = LAYOUT[4];
@@ -78,6 +116,19 @@ export class BoardView {
   private azimuth = 0;
   private azimuthTarget = 0;
   private distance = 40;
+  private tilt = TILT_WIDE;
+  /** Space the board leaves free for the player panels when they sit above and below it. */
+  private insets = { top: 0, bottom: 0 };
+  /**
+   * The fit worked out by resize(): how much taller than true the board is to be
+   * drawn, and the middle of the board (before stretching) and of its window,
+   * as heights in normalised device coordinates.
+   */
+  private fit = { stretch: 1, board: 0, window: 0 };
+  /** The stretch the camera is set up for at the moment; NaN when it has to be set up again. */
+  private stretched = NaN;
+  /** Undoes the stretch for a single object, so that pieces keep their true shape on the taller board. */
+  private unstretch = new THREE.Matrix4();
   private menuMode = true;
   private shake = 0;
   private lastFrame = 0;
@@ -221,8 +272,6 @@ export class BoardView {
       profile.push(new THREE.Vector2(Math.max(0.2 * Math.cos(rad), 0.001), 0.82 + 0.2 * Math.sin(rad)));
     }
     const bodyGeo = new THREE.LatheGeometry(profile, 36);
-    const hitGeo = new THREE.CylinderGeometry(0.52, 0.52, 1.2, 12);
-    const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
     const ringGeo = new THREE.TorusGeometry(0.46, 0.05, 10, 40);
     const lockGeo = new THREE.TorusGeometry(0.4, 0.035, 8, 36);
     const lockMat = new THREE.MeshBasicMaterial({ color: '#ffd24a' });
@@ -242,9 +291,6 @@ export class BoardView {
         const group = new THREE.Group();
         const body = new THREE.Mesh(bodyGeo, bodyMat);
         body.castShadow = true;
-        const hit = new THREE.Mesh(hitGeo, hitMat);
-        hit.position.y = 0.6;
-        hit.userData = { seat, token: i };
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.rotation.x = Math.PI / 2;
         ring.position.y = 0.04;
@@ -257,8 +303,9 @@ export class BoardView {
         lock.rotation.x = Math.PI / 2;
         lock.position.y = 0.03;
         lock.visible = false;
-        group.add(body, hit, ring, bubble, lock);
-        group.userData = { hit, ring, bubble, lock };
+        group.add(body, ring, bubble, lock);
+        group.userData = { seat, token: i, ring, bubble, lock };
+        this.keepShape(group);
         this.scene.add(group);
         row.push(group);
       }
@@ -291,7 +338,41 @@ export class BoardView {
     this.dice.castShadow = true;
     this.dice.userData = { dice: true };
     this.dice.position.copy(this.diceHome(0));
+    this.keepShape(this.dice);
     this.scene.add(this.dice);
+  }
+
+  /**
+   * Have an object drawn at its true shape where it stands, however much the
+   * picture is stretched: a token stays round on a board drawn taller. The
+   * object must be placed straight in the scene, not inside a turned or scaled group.
+   */
+  private keepShape(object: THREE.Object3D): void {
+    object.updateMatrix = () => {
+      object.matrix.compose(ORIGIN, object.quaternion, object.scale).premultiply(this.unstretch).setPosition(object.position);
+      object.matrixWorldNeedsUpdate = true;
+    };
+  }
+
+  /**
+   * Set the camera up to draw the picture `stretch` times taller, with the board
+   * in the middle of its window. Stretching is a scale of the picture's vertical
+   * axis, the second row of the projection matrix, about the middle of the screen.
+   */
+  private project(stretch: number): void {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    // Slide the picture so the board sits in the middle of its window rather than of the screen.
+    const shift = ((this.fit.window - stretch * this.fit.board) * h) / 2;
+    if (Math.abs(shift) > 0.5) this.camera.setViewOffset(w, h, 0, shift / stretch, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+    if (stretch !== 1) {
+      const m = this.camera.projectionMatrix.elements;
+      for (const i of [1, 5, 9, 13]) m[i] *= stretch;
+      this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+    }
+    this.stretched = stretch;
   }
 
   private tileIcon(kind: PowerKind): THREE.Texture {
@@ -346,6 +427,7 @@ export class BoardView {
       new THREE.MeshStandardMaterial({ color: POWER_COLORS[kind], emissive: POWER_COLORS[kind], emissiveIntensity: 0.9 }),
     );
     disc.position.y = 0.16;
+    this.keepShape(disc);
     const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tileIcon(kind), depthWrite: false }));
     icon.scale.setScalar(0.62);
     icon.position.y = 0.72;
@@ -426,12 +508,15 @@ export class BoardView {
 
   // ------------------------------------------------------------- public API
 
-  /** Show the idle, slowly orbiting board behind the menus. */
+  /** Show the idle board behind the menus, square to the screen and swaying a little. */
   showMenu(): void {
     this.menuMode = true;
+    // Settle on the nearest side, so the board does not spin round when a game ends.
+    this.azimuthTarget = Math.round(this.azimuth / (Math.PI / 2)) * (Math.PI / 2);
     this.turnSeat = -1;
     this.flushTweens();
     this.setLayout(4);
+    this.markOut([]);
     this.active = new Set([0, 1, 2, 3]);
     this.pos = ALL_SEATS.map(inYard);
     this.setPickable(-1, []);
@@ -459,6 +544,8 @@ export class BoardView {
 
   /** Snap everything to match a game state exactly. */
   sync(state: GameState): void {
+    this.active = new Set(state.players.filter((p) => !isOut(state, p.seat)).map((p) => p.seat));
+    this.markOut(state.out);
     for (const p of state.players) {
       this.pos[p.seat] = p.tokens.slice();
       p.tokens.forEach((_, i) => {
@@ -477,6 +564,21 @@ export class BoardView {
     this.dice.position.copy(this.diceHome(seat));
     this.dice.scale.setScalar(1);
     if (state.die) this.dice.rotation.set(...DIE_UP[state.die]);
+  }
+
+  /** Grey the yards of players who have left the game; everyone else's yard has its own colour. */
+  private markOut(seats: number[]): void {
+    this.yardMats.forEach((m, seat) => {
+      const colour = seats.includes(seat) ? LEFT_COLOR : SEAT_COLORS[seat];
+      m.color.set(colour);
+      m.emissive.set(colour);
+    });
+  }
+
+  /** Reserve space, in CSS pixels, at the top and bottom of the screen for whatever is drawn over the board there. */
+  setInsets(top: number, bottom: number): void {
+    this.insets = { top, bottom };
+    this.resize();
   }
 
   setDiceActive(on: boolean): void {
@@ -562,6 +664,17 @@ export class BoardView {
       }
       case 'pass':
         return this.wait(520);
+      case 'leave': {
+        // The player's tokens shrink away and the yard goes grey.
+        const mine = this.tokens[e.seat].filter((t) => t.visible);
+        const sizes = mine.map((t) => t.scale.x);
+        await this.tween(420, (k) => mine.forEach((t, i) => t.scale.setScalar(Math.max(sizes[i] * (1 - k), 0.001))));
+        this.active.delete(e.seat);
+        for (const t of mine) t.visible = false;
+        this.yardMats[e.seat]?.color.set(LEFT_COLOR);
+        this.yardMats[e.seat]?.emissive.set(LEFT_COLOR);
+        return this.wait(300);
+      }
       case 'turn':
         this.turnSeat = e.seat;
         return e.extra ? this.wait(120) : this.moveDice(e.seat);
@@ -716,12 +829,29 @@ export class BoardView {
     });
     for (const tile of this.tiles.values()) {
       tile.userData.icon.position.y = 0.72 + Math.sin(beat * 2.5 + tile.position.x) * 0.08;
+      // A sprite always faces the camera, so undoing the stretch is a matter of its height alone.
+      tile.userData.icon.scale.y = tile.userData.icon.scale.x / (this.stretched || 1);
     }
 
-    if (this.menuMode) this.azimuth += 0.0016;
-    else this.azimuth += (this.azimuthTarget - this.azimuth) * 0.08;
+    const goal = this.azimuthTarget + (this.menuMode ? MENU_SWAY * Math.sin(beat * 0.5) : 0);
+    this.azimuth += (goal - this.azimuth) * 0.08;
     this.shake *= 0.88;
-    this.aimCamera(this.camera, this.distance, this.azimuth);
+    // The fit is for a board square to the screen. A square board seen at an angle
+    // is wider, so the camera backs off while it turns and nothing leaves the screen.
+    const turned = this.azimuth - this.azimuthTarget;
+    const spread = this.layout.arms === 4 ? Math.abs(Math.cos(turned)) + Math.abs(Math.sin(turned)) : 1;
+    this.aimCamera(this.camera, this.distance * spread, this.azimuth, this.tilt);
+
+    // A board stretched while it is turning looks skewed, so it takes its taller
+    // shape only as it comes to rest facing the player.
+    const facing = Math.min(1, Math.max(0, 1 - Math.abs(turned) / STRETCH_WITHIN));
+    const stretch = 1 + (this.fit.stretch - 1) * facing * facing * (3 - 2 * facing);
+    if (!(Math.abs(stretch - this.stretched) < 1e-4)) this.project(stretch);
+    // Pieces are squeezed by as much, up and down and along the line from the
+    // camera to the board, which is the direction the screen stretches.
+    SQUEEZE.makeScale(1, 1 / this.stretched, 1 / this.stretched);
+    TURN.makeRotationY(this.azimuth);
+    this.unstretch.copy(TURN).multiply(SQUEEZE).multiply(TURN.transpose());
     if (this.shake > 0.005) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake;
       this.camera.position.y += (Math.random() - 0.5) * this.shake;
@@ -729,68 +859,111 @@ export class BoardView {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private aimCamera(camera: THREE.PerspectiveCamera, distance: number, azimuth: number): void {
+  private aimCamera(camera: THREE.PerspectiveCamera, distance: number, azimuth: number, tilt: number): void {
     camera.position.set(
-      distance * Math.sin(TILT) * Math.sin(azimuth),
-      distance * Math.cos(TILT),
-      distance * Math.sin(TILT) * Math.cos(azimuth),
+      distance * Math.sin(tilt) * Math.sin(azimuth),
+      distance * Math.cos(tilt),
+      distance * Math.sin(tilt) * Math.cos(azimuth),
     );
     camera.lookAt(0, 0, 0);
   }
 
+  /**
+   * Fit the board to the screen: as large as it can be inside the space left
+   * free by the panels, and centred in that space.
+   */
   private resize(): void {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
 
-    // Find the closest camera distance that keeps the whole board inside the
-    // screen, leaving room for the player panels above and below in portrait.
-    const portrait = w < h;
-    const maxX = portrait ? 0.98 : 0.9;
-    const maxY = this.menuMode ? 0.6 : portrait ? 0.7 : 0.86;
-    const probe = this.camera.clone();
+    // The window the board may fill, in normalised device coordinates (-1..1, y up).
+    const aspect = w / h;
+    const wide = aspect >= SIDE_LAYOUT_ASPECT;
+    // Behind the menus the insets are always those of the Play screen. In a game
+    // on a wide screen the panels are beside the board, not above and below it.
+    const inset = this.menuMode || !wide ? this.insets : { top: 8, bottom: 8 };
+    const top = 1 - (2 * inset.top) / h;
+    const bottom = -1 + (2 * inset.bottom) / h;
+    const halfWidth = this.menuMode ? (wide ? 0.4 : 0.9) : 1 - (2 * 3) / w;
+    this.tilt = this.menuMode ? TILT_WIDE : TILT_TALL + (TILT_WIDE - TILT_TALL) * Math.min(1, Math.max(0, (aspect - 0.8) / 0.7));
+
     // The camera is probed at azimuth 0, but the board is seen from any side, so
-    // the six-arm board is treated as the circle it sweeps out.
-    const reach = this.layout.extent;
+    // the six-arm board is treated as the circle it sweeps out. Points above the
+    // surface stand for the tokens on its edge.
+    const reach = this.menuMode ? this.layout.extent : SURFACE[this.layout.arms];
     const rim: [number, number][] = this.layout.arms === 4
       ? [[-reach, -reach], [-reach, reach], [reach, -reach], [reach, reach]]
       : Array.from({ length: 16 }, (_, k) => [reach * Math.cos((k * Math.PI) / 8), reach * Math.sin((k * Math.PI) / 8)]);
-    const corners = rim.flatMap(([x, z]) => [0, 1.2].map((y) => new THREE.Vector3(x, y, z)));
-    const fits = (distance: number) => {
-      this.aimCamera(probe, distance, 0);
+    const points = rim.flatMap(([x, z]) => [0, 1].map((y) => new THREE.Vector3(x, y, z)));
+    const probe = this.camera.clone();
+    const bounds = (distance: number) => {
+      this.aimCamera(probe, distance, 0, this.tilt);
       probe.updateMatrixWorld();
-      return corners.every((c) => {
-        const p = c.clone().project(probe);
-        return Math.abs(p.x) <= maxX && Math.abs(p.y) <= maxY;
-      });
+      const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      for (const point of points) {
+        const p = point.clone().project(probe);
+        box.minX = Math.min(box.minX, p.x);
+        box.maxX = Math.max(box.maxX, p.x);
+        box.minY = Math.min(box.minY, p.y);
+        box.maxY = Math.max(box.maxY, p.y);
+      }
+      return box;
     };
     let lo = 8;
     let hi = 160;
     for (let i = 0; i < 24; i++) {
       const mid = (lo + hi) / 2;
-      if (fits(mid)) hi = mid;
+      const box = bounds(mid);
+      if (box.maxX - box.minX <= 2 * halfWidth && box.maxY - box.minY <= top - bottom) hi = mid;
       else lo = mid;
     }
     this.distance = hi;
+
+    // In a game on a tall screen the board is drawn taller, as far as the window
+    // has room for and TALLEST allows, so that it uses the height it is given.
+    const box = bounds(hi);
+    const stretch = this.menuMode || wide ? 1 : Math.max(1, Math.min(TALLEST, (top - bottom) / (box.maxY - box.minY)));
+    this.fit = { stretch, board: (box.maxY + box.minY) / 2, window: (top + bottom) / 2 };
+    // The frame loop sets the camera up, since the board grows taller as it turns to face the player.
+    this.stretched = NaN;
+
+    // Where the board will be once it has come to rest, for the panels to sit against.
+    const toPixels = (y: number) => ((1 - y) / 2) * h;
+    const half = (stretch * (box.maxY - box.minY)) / 2;
+    this.onFit?.({
+      left: ((1 + box.minX) / 2) * w, right: ((1 + box.maxX) / 2) * w,
+      top: toPixels(this.fit.window + half), bottom: toPixels(this.fit.window - half),
+    });
   }
 
+  /**
+   * A tap picks the nearest token that can move, if it lands close enough to
+   * one. When it is the player's turn to roll, a tap anywhere rolls: the die
+   * itself is far smaller than a finger.
+   */
   private handlePointer(e: PointerEvent): void {
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const targets: THREE.Object3D[] = [this.dice];
-    for (const token of this.pickable.values()) targets.push(token.userData.hit);
-    for (const hit of this.raycaster.intersectObjects(targets, false)) {
-      const data = hit.object.userData;
-      if (data.dice) {
-        if (this.diceActive) this.onDice?.();
-        return;
-      }
-      this.onToken?.(data.seat, data.token);
+    if (this.diceActive) {
+      this.onDice?.();
       return;
     }
+    const rect = this.canvas.getBoundingClientRect();
+    let nearest: THREE.Group | null = null;
+    let nearestGap = TAP_RADIUS;
+    const point = new THREE.Vector3();
+    for (const token of this.pickable.values()) {
+      // Aim at the middle of the piece, not at its foot.
+      point.copy(token.position).setY(token.position.y + (0.45 * token.scale.x) / (this.stretched || 1)).project(this.camera);
+      const gap = Math.hypot(((point.x + 1) / 2) * rect.width - (e.clientX - rect.left), ((1 - point.y) / 2) * rect.height - (e.clientY - rect.top));
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearest = token;
+      }
+    }
+    if (nearest) this.onToken?.(nearest.userData.seat, nearest.userData.token);
   }
 }
 

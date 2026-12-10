@@ -1,0 +1,190 @@
+// What the app and the game server say to each other.
+//
+// A phone opens one connection to a table and keeps it for as long as it is
+// there: in the waiting room, through the game, and for the next game if the
+// same people play again. Everything is JSON, one message per frame. The only
+// frames that are not JSON are the heartbeat: the phone sends the text "ping"
+// and gets "pong" straight back.
+
+import type { Level } from '../ai/bots';
+import type { BotId } from '../ai/cast';
+import type { Action, GameEvent, GameState, ModeId } from '../engine/game';
+import { MAX_PLAYERS, MODES, canTeam } from '../engine/game';
+import type { FormatId } from '../matchmaking/protocol';
+
+/** Raised whenever a message changes shape, so an old app is told to update instead of misbehaving. */
+export const PROTOCOL = 2;
+
+export const PING = 'ping';
+export const PONG = 'pong';
+
+/**
+ * Room codes are digits only: anyone can read one out and type it, whatever
+ * language or script they read, and the phone can show its number pad.
+ */
+export const CODE_LENGTH = 6;
+export const cleanCode = (raw: string): string => raw.replace(/\D/g, '').slice(0, CODE_LENGTH);
+
+export const NAME_LENGTH = 14;
+export const cleanName = (raw: unknown): string =>
+  String(raw ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, NAME_LENGTH) || 'Player';
+
+/** A player's key is made on their phone and never shown. Who they are to everyone else is a hash of it. */
+const KEY = /^[a-f0-9]{48,64}$/;
+export const isKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value);
+export const PID_LENGTH = 32;
+/** What the key is hashed with to give the player's id. The app and the server must agree on it. */
+export const pidText = (key: string): string => `ludo-nova:player:${key}`;
+
+const LEVELS: readonly string[] = ['easy', 'pro', 'legend'] satisfies Level[];
+
+/** The computer players that fill a room's empty seats, in order. */
+export const ROOM_BOTS: readonly BotId[] = ['prof', 'rocky', 'dadi', 'mei', 'captain'];
+
+/** Whether a person's phone is connected: fine, lost and expected back, or away with a computer player covering. */
+export type Link = 'ok' | 'lost' | 'cover';
+
+/** Where a table comes from: matchmaking among strangers, a room with a number, or the room of a saved group. */
+export type Kind = 'open' | 'room' | 'group';
+
+/** How a table is set up. Whoever made the room chooses; in a game with strangers the format decides. */
+export interface Settings {
+  mode: ModeId;
+  /** Seats at the table. Computer players take those the people leave over. */
+  count: number;
+  teams: boolean;
+  /** How well the computer players in the empty seats play. */
+  level: Level;
+}
+
+/** Settings that came from a phone, made safe to use. */
+export function cleanSettings(raw: unknown, least = 2): Settings {
+  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const count = Number.isInteger(r.count) ? Math.min(MAX_PLAYERS, Math.max(2, least, r.count as number)) : Math.max(4, least);
+  return {
+    mode: typeof r.mode === 'string' && Object.hasOwn(MODES, r.mode) ? (r.mode as ModeId) : 'classic',
+    count,
+    teams: r.teams === true && canTeam(count),
+    level: LEVELS.includes(r.level as string) ? (r.level as Level) : 'pro',
+  };
+}
+
+export interface Member {
+  pid: string;
+  name: string;
+}
+
+/** Games played and games won. */
+export type Cell = [games: number, wins: number];
+
+/** A saved group of friends and its scoreboard, as the server keeps it and sends it. */
+export interface GroupWire {
+  id: string;
+  members: Member[];
+  table: Settings;
+  /** By player id. */
+  score: Record<string, Cell>;
+}
+
+/** A player's record in one kind of game with strangers, as the server keeps it. */
+export interface Tally {
+  games: number;
+  wins: number;
+  streak: number;
+  best: number;
+}
+
+export interface PublicSeat {
+  seat: number;
+  name: string;
+  kind: 'human' | 'bot';
+  /** For a computer player: which member of the cast it is and its level. */
+  bot?: string;
+  level?: string;
+  link?: Link;
+  /** In a game among friends: who the person is, for the group's scoreboard. */
+  pid?: string;
+}
+
+export interface LobbyInfo {
+  kind: Kind;
+  /** Where on the server this table is, for coming back to it after losing the connection: `room/123456`, say. */
+  at: string;
+  settings: Settings;
+  /** The people in the room, in the order they will be seated. */
+  names: string[];
+  /** Which of them the phone this is sent to is. */
+  you: number;
+  /** This phone made the room, or took it over: it chooses the game and starts it. */
+  owner: boolean;
+  /** A room with a number: the number. */
+  code?: string;
+  /** The room of a saved group: the group, and the members who have not come in yet. */
+  group?: GroupWire;
+  missing?: string[];
+  /** A table of strangers: how long until it starts with whoever is there. */
+  waitMs?: number;
+}
+
+export interface StartMsg {
+  t: 'start';
+  seats: PublicSeat[];
+  /** The position, with the dice generator hidden. */
+  state: GameState;
+  /** The seat of the phone this is sent to. */
+  you: number;
+  /** The lock on the dice: a hash of the seed, which is shown when the game ends. */
+  commit: string;
+  /** Among strangers a player who goes is out of the game; among friends a computer player covers for them. */
+  drop: boolean;
+  /** The game was already under way: this phone has come back to it. */
+  resumed?: boolean;
+  /** With `resumed`: how many numbers the dice generator had drawn by then, for checking the dice afterwards. */
+  drawn?: number;
+  /** A game with strangers: which of the player's records it counts for. */
+  board?: FormatId;
+  /** The saved group this game counts for. Its scores follow in a `score` message. */
+  group?: GroupWire;
+}
+
+export type ServerMsg =
+  | { t: 'lobby'; lobby: LobbyInfo }
+  | StartMsg
+  /** `pause`: a computer player made this move, and should seem to think for so many milliseconds first. */
+  | { t: 'update'; events: GameEvent[]; state: GameState; pause?: number }
+  | { t: 'link'; seat: number; link: Link }
+  /**
+   * In so many milliseconds something is due that only happens when a phone
+   * asks for it: a turn runs out, or a player who lost their connection has
+   * been away too long. Any phone may send `tick` then. The server runs no
+   * clock of its own, which is what lets it sleep, unpaid, between moves.
+   */
+  | { t: 'due'; due: number }
+  | { t: 'emote'; seat: number; emoji: string }
+  /** The game is over: the dice seed, to check every roll against the lock. */
+  | { t: 'reveal'; seed: number; salt: string }
+  | { t: 'score'; group: GroupWire }
+  | { t: 'record'; board: FormatId; tally: Tally }
+  /** Nobody else came. The phone plays its game against computer players by itself. */
+  | { t: 'alone' }
+  /** The table has no seat for this player: it is full, or its game has started. */
+  | { t: 'full' }
+  /** There is no such room, or this player's seat is no longer in the game. */
+  | { t: 'gone' }
+  /** The app is too old to talk to this server. */
+  | { t: 'old' }
+  /** The same player has connected from somewhere else, which takes over. */
+  | { t: 'moved' };
+
+export type ClientMsg =
+  | { t: 'hello'; v: number; key: string; name: string }
+  | { t: 'set'; settings: Settings }
+  | { t: 'start' }
+  | { t: 'act'; action: Action }
+  | { t: 'emote'; emoji: string }
+  | { t: 'tick' }
+  /** Leaving on purpose. A connection that simply closes is a player who may come back. */
+  | { t: 'bye' };
+
+/** Close codes the server uses. Anything else is the network. */
+export const CLOSE = { done: 4000, moved: 4001, bad: 4002 } as const;

@@ -15,6 +15,12 @@ export function inviteLink(code: string): string | null {
   return base ? `${base}?room=${code}` : null;
 }
 
+/** A link that opens a saved group's room on the phones that know the group. */
+export function groupLink(id: string): string | null {
+  const base = PUBLIC_URL ?? (isNative ? null : location.origin + location.pathname);
+  return base ? `${base}?g=${id}` : null;
+}
+
 export const canShare = isNative || typeof navigator.share === 'function';
 
 /** Open the system share sheet (WhatsApp, Telegram, Messages, ...). */

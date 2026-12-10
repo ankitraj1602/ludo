@@ -344,19 +344,50 @@ function drawMove(moves: RatedMove[], focus: number, slip: number, rand: () => n
   return moves[moves.length - 1].token;
 }
 
-/** Pick a token for the player on turn. The state must be in the 'move' phase. */
-export function pickMove(
+/** A gap this wide between the two best moves, in squares of value, cuts the doubt to about a third. */
+const DOUBT_SCALE = 3;
+
+/**
+ * How close the choice is, from 0 (no choice, or one move far ahead) to 1 (two
+ * moves level). Tokens on the same square are the same move.
+ */
+function doubtOver(s: GameState, moves: RatedMove[]): number {
+  const squares = s.players[s.turn].tokens;
+  const best = new Map<number, number>();
+  for (const m of moves) best.set(squares[m.token], Math.max(m.value, best.get(squares[m.token]) ?? -Infinity));
+  if (best.size < 2) return 0;
+  const [first, second] = [...best.values()].sort((a, b) => b - a);
+  return Math.exp(-(first - second) / DOUBT_SCALE);
+}
+
+export interface Choice {
+  token: number;
+  /** How close the decision was, from 0 to 1: what a player would see as the bot hesitating. */
+  doubt: number;
+}
+
+/** Choose a token for the player on turn, and say how close the choice was. The state must be in the 'move' phase. */
+export function decide(
   s: GameState, c: Character, rand: () => number = Math.random, mind: Mind = {},
   estimate: (s: GameState) => number[] = winChances,
-): number {
-  if (s.legal.length <= 1) return s.legal[0];
+): Choice {
+  if (s.legal.length <= 1) return { token: s.legal[0], doubt: 0 };
   const lead = leads(s, estimate(s));
   const values = boardValues(planned(c.eval, mind.plan ?? 'steady', c.commit), {
     focusOn: { me: s.turn, weight: rivalWeights(s, lead, c, mind.grudges) }, insight: c.insight, estimate,
   });
   // Comfortably ahead, a bot relaxes and its choices spread out; behind, it bears down.
   const focus = c.focus * Math.exp(clamp(-c.nerve * lead[s.turn], -MAX_SLACK, MAX_SLACK));
-  return drawMove(rateMoves(s, c.depth, values), focus, c.slip, rand);
+  const moves = rateMoves(s, c.depth, values);
+  return { token: drawMove(moves, focus, c.slip, rand), doubt: doubtOver(s, moves) };
+}
+
+/** Pick a token for the player on turn. The state must be in the 'move' phase. */
+export function pickMove(
+  s: GameState, c: Character, rand: () => number = Math.random, mind: Mind = {},
+  estimate: (s: GameState) => number[] = winChances,
+): number {
+  return decide(s, c, rand, mind, estimate).token;
 }
 
 /** The character of a member of the cast at a level. */
@@ -376,6 +407,13 @@ const REACTIONS = { captured: ['😭', '😮'], capture: ['🔥', '😂'], home:
 /** What a bot shows when it lets a plan slip. */
 export const TELLS: Record<Scheme, string> = { hunt: '🎯', guard: '🛡️', sprint: '💨' };
 
+/** What a bot remembers of a game, in a form that can be stored and given to another Bot to carry on with. */
+export interface BotMemory {
+  grudges: [seat: number, heat: number][];
+  plan: Plan;
+  planMoves: number;
+}
+
 /** One bot at the table: its character plus what it remembers of this game. */
 export class Bot {
   private grudges = new Map<number, number>();
@@ -383,14 +421,31 @@ export class Bot {
   private planMoves = 0;
   private shown: string | undefined;
 
-  constructor(readonly character: Character, readonly seat: number, private rand: () => number = Math.random) {}
+  constructor(readonly character: Character, readonly seat: number, private rand: () => number = Math.random, memory?: BotMemory) {
+    if (!memory) return;
+    this.grudges = new Map(memory.grudges);
+    this.plan = memory.plan;
+    this.planMoves = memory.planMoves;
+  }
 
-  /** Pick a token to move. The state must be in the 'move' phase with this bot on turn. */
-  move(s: GameState): number {
+  /** What the bot remembers, for a server that cannot keep the bot itself between moves. */
+  memory(): BotMemory {
+    // A grudge this faint no longer changes a move.
+    const grudges = [...this.grudges].filter(([, heat]) => heat > 0.01).map(([seat, heat]): [number, number] => [seat, Math.round(heat * 1000) / 1000]);
+    return { grudges, plan: this.plan, planMoves: this.planMoves };
+  }
+
+  /** Choose a token to move, and say how close the choice was. The state must be in the 'move' phase with this bot on turn. */
+  choose(s: GameState): Choice {
     if (this.planMoves-- <= 0) this.rethink(s);
-    const token = pickMove(s, this.character, this.rand, { grudges: this.grudges, plan: this.plan });
+    const choice = decide(s, this.character, this.rand, { grudges: this.grudges, plan: this.plan });
     for (const [seat, heat] of this.grudges) this.grudges.set(seat, heat * GRUDGE_FADE);
-    return token;
+    return choice;
+  }
+
+  /** Pick a token to move. */
+  move(s: GameState): number {
+    return this.choose(s).token;
   }
 
   /** Settle on a plan for the next few moves and, now and then, let it show. */

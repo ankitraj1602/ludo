@@ -6,7 +6,7 @@
 // every player's device re-plays the whole game from that seed. If any roll had
 // been altered, the replay would not reproduce the final board.
 
-import { act, createGame, type Action, type GameState, type ModeId } from './engine/game';
+import { act, createGame, reseed, type Action, type GameState, type ModeId } from './engine/game';
 
 export interface FairSecret {
   seed: number;
@@ -19,7 +19,10 @@ export async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export const commitment = (seed: number, salt: string): Promise<string> => sha256Hex(`ludo-nova:${seed}:${salt}`);
+/** What is hashed to lock the dice. */
+export const commitText = (seed: number, salt: string): string => `ludo-nova:${seed}:${salt}`;
+
+export const commitment = (seed: number, salt: string): Promise<string> => sha256Hex(commitText(seed, salt));
 
 export async function newFairSecret(): Promise<FairSecret> {
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -36,12 +39,24 @@ export interface Setup {
   teams: boolean;
 }
 
-/** Re-play a finished game from its seed and check it ends on the same board. */
+/** Where a phone that did not see the game from its first roll starts its replay. */
+export interface Base {
+  /** The position it was given, with the dice generator hidden. */
+  state: GameState;
+  /** How many numbers the generator had drawn by then. */
+  drawn: number;
+}
+
+/**
+ * Re-play a finished game from its seed and check it ends on the same board.
+ * A phone that joined part of the way through, because it reconnected or the
+ * game moved to another phone, replays from the position it was given then.
+ */
 export async function verifyGame(
-  setup: Setup, commit: string, seed: number, salt: string, log: Action[], final: GameState,
+  setup: Setup, commit: string, seed: number, salt: string, log: Action[], final: GameState, base?: Base | null,
 ): Promise<boolean> {
   if ((await commitment(seed, salt)) !== commit) return false;
-  let s = createGame({ ...setup, seed });
+  let s = base ? reseed(base.state, seed, base.drawn) : createGame({ ...setup, seed });
   for (const action of log) s = act(s, action).state;
   return (
     s.phase === 'over' &&

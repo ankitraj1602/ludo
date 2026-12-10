@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT, absIndex, armsFor, spot, type Arms } from './board';
 import {
-  DASH_STEPS, MODES, act, applyRoll, canTeam, createGame, currentPlayer, homeCount, isBlocked, playerAt, seatsFor,
+  DASH_STEPS, MODES, act, applyRoll, canTeam, createGame, currentPlayer, drawsSince, homeCount, isBlocked, isOut, playerAt,
+  reseed, seatsFor, standings,
   type GameState, type ModeId, type Rules,
 } from './game';
 
@@ -319,6 +320,136 @@ describe('power tiles', () => {
   });
 });
 
+describe('leaving', () => {
+  const leave = (s: GameState, seat: number) => act(s, { type: 'leave', seat });
+  /** Whose turn it is over the next few turns, each of them rolling a five with nothing on the board. */
+  const order = (s: GameState, turns: number): number[] => {
+    const seen: number[] = [];
+    for (let i = 0; i < turns; i++) {
+      seen.push(currentPlayer(s).seat);
+      s = applyRoll({ ...s, tries: s.rules.yardRolls }, 5).state;
+    }
+    return seen;
+  };
+
+  it('takes the tokens off the board and keeps the ones already home', () => {
+    const s = fresh(seatsFor(4));
+    s.turn = 0;
+    playerAt(s, 1).tokens = [HOME, 20, 3, -1];
+    const r = leave(s, 1);
+    expect(playerAt(r.state, 1).tokens).toEqual([HOME, -1, -1, -1]);
+    expect(isOut(r.state, 1)).toBe(true);
+    expect(r.events).toEqual([{ type: 'leave', seat: 1 }]);
+    // The state passed in is left as it was.
+    expect(playerAt(s, 1).tokens).toEqual([HOME, 20, 3, -1]);
+    expect(s.out).toEqual([]);
+  });
+
+  it('no longer blocks or shields anything', () => {
+    const s = fresh([0, 1, 2], 'surge');
+    s.turn = 0;
+    playerAt(s, 1).tokens = [15, 15, -1, -1]; // a block
+    playerAt(s, 1).shields[0] = s.round + 9;
+    const r = leave(s, 1).state;
+    expect(playerAt(r, 1).shields.every((until) => until === 0)).toBe(true);
+    playerAt(r, 0).tokens[0] = 26; // abs 26; seat 1's block stood on abs 13 + 15 = 28
+    const moved = play(r, 2, 0);
+    expect(playerAt(moved.state, 0).tokens[0]).toBe(28);
+    expect(moved.events.some((e) => e.type === 'capture')).toBe(false);
+  });
+
+  it('skips the seat from then on', () => {
+    const s = fresh(seatsFor(4));
+    s.turn = 0;
+    for (const p of s.players) p.tokens = [-1, -1, -1, -1];
+    expect(order(leave(s, 2).state, 6)).toEqual([0, 1, 3, 0, 1, 3]);
+  });
+
+  it('passes the turn on when the player whose turn it is leaves', () => {
+    const s = fresh(seatsFor(4));
+    s.turn = 1;
+    const rolled = applyRoll(s, 6).state;
+    expect(rolled.phase).toBe('move');
+    const r = leave(rolled, 1);
+    expect(currentPlayer(r.state).seat).toBe(2);
+    expect(r.state.phase).toBe('roll');
+    expect(r.state.legal).toEqual([]);
+    expect(r.events).toEqual([{ type: 'leave', seat: 1 }, { type: 'turn', seat: 2, extra: false }]);
+  });
+
+  it('leaves the turn alone when somebody else leaves', () => {
+    const s = fresh(seatsFor(4));
+    s.turn = 1;
+    const rolled = applyRoll(s, 6).state;
+    const r = leave(rolled, 3).state;
+    expect(currentPlayer(r).seat).toBe(1);
+    expect(r.phase).toBe('move');
+    expect(r.legal).toEqual(rolled.legal);
+  });
+
+  it('gives the game to the last player still in it', () => {
+    const two = leave(fresh([0, 2]), 0);
+    expect(two.state.phase).toBe('over');
+    expect(two.state.winners).toEqual([2]);
+    expect(two.events).toEqual([{ type: 'leave', seat: 0 }, { type: 'win', seats: [2] }]);
+
+    let s = fresh(seatsFor(4));
+    s = leave(s, 0).state;
+    s = leave(s, 3).state;
+    expect(s.phase).not.toBe('over');
+    s = leave(s, 1).state;
+    expect(s.phase).toBe('over');
+    expect(s.winners).toEqual([2]);
+    expect(standings(s)[0]).toBe(2);
+  });
+
+  it('ranks a player who left below everyone who stayed', () => {
+    const s = fresh(seatsFor(4));
+    playerAt(s, 1).tokens = [HOME, HOME, HOME, 50];
+    const r = leave(s, 1).state;
+    expect(standings(r).at(-1)).toBe(1);
+  });
+
+  it('lets a partner play on alone, and win alone', () => {
+    const s = fresh(seatsFor(4), 'classic', true);
+    const r = leave(s, 0).state;
+    expect(r.phase).not.toBe('over');
+    playerAt(r, 2).tokens = [HOME, HOME, HOME, 55];
+    r.turn = 2;
+    r.phase = 'roll';
+    const won = play(r, 1, 3).state;
+    expect(won.phase).toBe('over');
+    expect(won.winners).toEqual([2]);
+  });
+
+  it('ends a team game when a whole side has left', () => {
+    let s = fresh(seatsFor(4), 'classic', true);
+    s = leave(s, 1).state;
+    expect(s.phase).not.toBe('over');
+    s = leave(s, 3).state;
+    expect(s.phase).toBe('over');
+    expect(s.winners).toEqual([0, 2]);
+  });
+
+  it('counts a finished partner as the winner when the other one leaves', () => {
+    const s = fresh(seatsFor(4), 'classic', true);
+    s.turn = 1;
+    playerAt(s, 0).tokens = [HOME, HOME, HOME, HOME];
+    const r = leave(s, 2);
+    expect(r.state.phase).toBe('over');
+    expect(r.state.winners).toEqual([0]);
+  });
+
+  it('rejects a leave that makes no sense', () => {
+    const s = fresh(seatsFor(4));
+    expect(leave(s, 5)).toEqual({ state: s, events: [] });
+    const gone = leave(s, 1).state;
+    expect(leave(gone, 1)).toEqual({ state: gone, events: [] });
+    const over = leave(fresh([0, 2]), 0).state;
+    expect(leave(over, 2)).toEqual({ state: over, events: [] });
+  });
+});
+
 describe('full games', () => {
   const modes = Object.keys(MODES) as ModeId[];
 
@@ -352,11 +483,60 @@ describe('full games', () => {
     }
   });
 
+  it('still finishes properly when players leave along the way', () => {
+    for (const mode of modes) {
+      for (const count of [3, 4, 6]) {
+        for (const teams of canTeam(count) ? [false, true] : [false]) {
+          let s = createGame({ mode, seats: seatsFor(count), teams, seed: 31 + count });
+          // One player goes early, another a little later; with teams, never a whole side.
+          const leavers = teams ? [1] : [1, 2].slice(0, count - 2);
+          for (const seat of leavers) {
+            s = playout(s, 40 * seat).state;
+            s = act(s, { type: 'leave', seat }).state;
+          }
+          const { state } = playout(s);
+          expect(state.phase).toBe('over');
+          expect(state.winners.length).toBeGreaterThan(0);
+          for (const seat of state.winners) {
+            expect(isOut(state, seat)).toBe(false);
+            expect(homeCount(state, playerAt(state, seat))).toBeGreaterThanOrEqual(state.rules.tokensToWin);
+          }
+          for (const seat of state.out) {
+            const home = LAYOUT[state.arms].home;
+            expect(playerAt(state, seat).tokens.every((t) => t === -1 || t === home)).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
   it('is deterministic for a given seed', () => {
     const a = playout(createGame({ mode: 'surge', seats: seatsFor(4), seed: 99 }));
     const b = playout(createGame({ mode: 'surge', seats: seatsFor(4), seed: 99 }));
     expect(a.state).toEqual(b.state);
     expect(a.steps).toBe(b.steps);
+  });
+
+  it('knows how far the dice generator has run, and can be set to any point of its run', () => {
+    for (const seed of [0, 1, 77, 0xfffffff0, 0xffffffff]) {
+      const start = createGame({ mode: 'classic', seats: [0, 2], seed });
+      let s = start;
+      for (let drawn = 0; drawn <= 40; drawn++) {
+        expect(drawsSince(seed, s.rng)).toBe(drawn);
+        expect(reseed(start, seed, drawn).rng).toBe(s.rng);
+        s = act({ ...s, phase: 'roll', sixes: 0 }, { type: 'roll' }).state;
+      }
+    }
+  });
+
+  it('carries a game on from another seed without changing the position', () => {
+    const { state } = playout(createGame({ mode: 'surge', seats: seatsFor(4), seed: 5 }), 120);
+    const moved = reseed(state, 4242);
+    expect({ ...moved, rng: 0 }).toEqual({ ...state, rng: 0 });
+    const a = playout(moved);
+    const b = playout(reseed(state, 4242));
+    expect(a.state.phase).toBe('over');
+    expect(a.state).toEqual(b.state);
   });
 
   it('rolls a fair die', () => {

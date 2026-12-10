@@ -4,7 +4,7 @@ import {
   MODES, act, applyRoll, canTeam, createGame, currentPlayer, playerAt, seatsFor, type GameState, type ModeId,
 } from '../engine/game';
 import {
-  Bot, LEVEL_IDS, SCHEMES, TELLS, characterOf, chooseMove, choosePlan, pickMove, planned, threat, type Character, type Level,
+  Bot, LEVEL_IDS, SCHEMES, TELLS, characterOf, chooseMove, choosePlan, decide, pickMove, planned, threat, type Character, type Level,
 } from './bots';
 import { BOT_IDS, CAST, type BotId } from './cast';
 import { SHAPE, hasModel, modelKey, winChances } from './features';
@@ -205,6 +205,32 @@ describe('bots', () => {
     expect(winRate(['prof', 'pro'], ['prof', 'easy'], 2, 80, 'rush')).toBeGreaterThan(0.55);
     expect(winRate(['prof', 'legend'], ['prof', 'easy'], 2, 80, 'rush')).toBeGreaterThan(0.6);
   }, 120_000);
+});
+
+describe('hesitation', () => {
+  it('is none when the move is forced, and stays between 0 and 1 otherwise', () => {
+    const s = createGame({ mode: 'classic', seats: seatsFor(2), seed: 3 });
+    playerAt(s, 0).tokens = [10, -1, -1, -1];
+    const forced = applyRoll(s, 3).state;
+    expect(forced.legal).toEqual([0]);
+    expect(decide(forced, characterOf('prof', 'legend'))).toEqual({ token: 0, doubt: 0 });
+    let seen = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      let s = createGame({ mode: 'rush', seats: [0, 2], seed });
+      for (let i = 0; i < 60 && s.phase !== 'over'; i++) {
+        if (s.phase === 'roll') s = act(s, { type: 'roll' }).state;
+        else {
+          const choice = decide(s, characterOf('prof', 'pro'), seeded(seed + i));
+          expect(choice.doubt).toBeGreaterThanOrEqual(0);
+          expect(choice.doubt).toBeLessThanOrEqual(1);
+          if (new Set(s.legal.map((t) => s.players[s.turn].tokens[t])).size < 2) expect(choice.doubt).toBe(0);
+          else seen++;
+          s = act(s, { type: 'move', token: choice.token }).state;
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
+  });
 });
 
 describe('game plans', () => {

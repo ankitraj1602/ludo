@@ -1,4 +1,4 @@
-type Child = Node | string | null | undefined | false;
+export type Child = Node | string | null | undefined | false;
 
 /**
  * Tiny element builder. Text children are always inserted as text nodes, so
@@ -22,19 +22,4 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-export const store = {
-  get(key: string, fallback = ''): string {
-    try {
-      return localStorage.getItem(`ludo.${key}`) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  },
-  set(key: string, value: string): void {
-    try {
-      localStorage.setItem(`ludo.${key}`, value);
-    } catch {
-      /* storage unavailable */
-    }
-  },
-};
+export { store } from '../storage';

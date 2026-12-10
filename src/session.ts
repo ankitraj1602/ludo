@@ -1,12 +1,11 @@
-// One running game. The same class drives a local game, an online game we
-// host, and an online game we joined - the only difference is who is allowed
-// to apply actions to the state (us, or the remote host).
+// One running game on this phone. The same class drives a game played on the
+// phone itself and a game played on the game server: the only difference is
+// who applies actions to the state, this phone or the server.
 
-import { Bot, characterOf, pickMove, type Level } from './ai/bots';
+import { Bot, characterOf, type Choice, type Level } from './ai/bots';
 import { CAST, type BotId } from './ai/cast';
 import { act, currentPlayer, type Action, type GameEvent, type GameState, type Result } from './engine/game';
-import { maskState } from './fair';
-import type { GuestMsg, GuestRoom, HostMsg, HostRoom } from './net/room';
+import type { ClientMsg, Link, ServerMsg } from './table/protocol';
 import type { Hud } from './ui/hud';
 import type { BoardView } from './view/scene';
 
@@ -17,43 +16,63 @@ export interface SeatInfo {
   /** For a bot: which member of the cast it is and the level it plays at. */
   bot?: BotId;
   level?: Level;
-  /** 'local' = this device, 'bot', 'remote' (as seen by a guest), or a guest's connection id (as seen by the host). */
-  owner: string;
-  /** The human left; a bot is covering for them. */
-  away?: boolean;
+  /** Who plays the seat, as this phone sees it: itself, a bot it runs, or somebody on the server. */
+  owner: 'local' | 'bot' | 'remote';
+  /** In a game among friends: who the person is, for the group's scoreboard. */
+  pid?: string;
+  /** Unset while the person is connected. 'lost': expected back. 'cover': a computer player is playing for them. */
+  link?: Exclude<Link, 'ok'>;
 }
 
 export interface SessionOptions {
-  role: 'local' | 'host' | 'guest';
+  /** 'local': this phone runs the game. 'online': the game server does, and this phone shows it. */
+  role: 'local' | 'online';
   seats: SeatInfo[];
   state: GameState;
   /** Seat whose yard is drawn nearest the player. */
   viewSeat: number;
-  host?: HostRoom;
-  guest?: GuestRoom;
+  /** Online: where to send what the player does. */
+  link?: { send(msg: ClientMsg): void };
+  /** Dice rolled before this session began, when it carries on a game already under way. */
+  rolls?: Record<number, number[]>;
   onOver: (state: GameState) => void;
 }
 
-const TURN_LIMIT_MS = 30000;
-/** How the bot plays that covers for a person who has left or run out of time. */
-const STAND_IN = characterOf('prof', 'pro');
+/** How long a bot takes to roll, to play a move it did not have to think about, and the most it adds for a close call. */
+const BOT_ROLL_MS = 520;
+const BOT_MOVE_MS = 320;
+const BOT_PONDER_MS = 900;
+/**
+ * Online: how long after something is due this phone says so, and how much
+ * longer each seat further round the table waits, so that the phones do not
+ * all speak at once. The first to speak is enough.
+ */
+const TICK_MARGIN_MS = 250;
+const TICK_STAGGER_MS = 350;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class Session {
   state: GameState;
   /** Every action applied so far, in order. Enough to replay the game from its seed. */
   readonly log: Action[] = [];
   /** Dice values rolled by each seat. */
-  readonly rolls: Record<number, number[]> = {};
+  readonly rolls: Record<number, number[]>;
   private queued = 0;
   private chain: Promise<void> = Promise.resolve();
   private timer = 0;
+  private dueTimer = 0;
+  private decided: { state: GameState; choice: Choice } | null = null;
   private inputOpen = false;
   private alive = true;
+  /** Online: the connection is being restored, so nothing can be played for the moment. */
+  private held = false;
   /** The bots this device plays for, by seat. Each remembers the game so far. */
   private bots = new Map<number, Bot>();
 
   constructor(private view: BoardView, private hud: Hud, private o: SessionOptions) {
     this.state = o.state;
+    this.rolls = o.rolls ?? {};
     view.startGame(o.state, o.viewSeat);
     view.onDice = () => this.localInput({ type: 'roll' });
     view.onToken = (seat, token) => {
@@ -69,65 +88,69 @@ export class Session {
   dispose(): void {
     this.alive = false;
     clearTimeout(this.timer);
+    clearTimeout(this.dueTimer);
     this.view.onDice = this.view.onToken = null;
     this.view.setDiceActive(false);
     this.view.setPickable(-1, []);
   }
 
-  // ------------------------------------------------------------- networking
+  // ------------------------------------------------------------------ online
 
-  /** Host: a message arrived from a guest. */
-  fromGuest(id: string, msg: GuestMsg): void {
-    const seat = this.seats.find((s) => s.owner === id);
-    if (!seat || !this.alive) return;
-    if (msg.t === 'act') {
-      if (currentPlayer(this.state).seat !== seat.seat) return;
-      const a = msg.action;
-      // Rebuild the action from scratch so nothing unexpected rides along with it.
-      if (a?.type === 'roll') this.apply({ type: 'roll' });
-      else if (a?.type === 'move' && Number.isInteger(a.token)) this.apply({ type: 'move', token: a.token });
-    } else if (msg.t === 'emote') {
-      this.emote(seat.seat, String(msg.emoji).slice(0, 4));
-    }
+  /** The connection is gone. Nothing can be played until it is back, when a new session takes over. */
+  hold(): void {
+    this.held = true;
+    clearTimeout(this.dueTimer);
+    this.closeInput();
   }
 
-  /** Host: a guest disconnected. A bot takes over so the game keeps moving. */
-  guestLeft(id: string): void {
-    const seat = this.seats.find((s) => s.owner === id);
-    if (!seat || !this.alive) return;
-    seat.away = true;
-    this.hud.setAway(seat.seat);
-    this.o.host?.broadcast({ t: 'away', seat: seat.seat });
-    if (this.queued === 0) this.prompt();
-  }
-
-  /** Guest: a message arrived from the host. */
-  fromHost(msg: HostMsg): void {
+  /** A message about the game arrived from the server. */
+  fromServer(msg: ServerMsg): void {
     if (!this.alive) return;
     if (msg.t === 'update') {
       // Rebuild the action log from what we were shown, to verify the dice afterwards.
       for (const e of msg.events) {
         if (e.type === 'roll') this.log.push({ type: 'roll' });
         else if (e.type === 'move' && !e.dash) this.log.push({ type: 'move', token: e.token });
+        else if (e.type === 'leave') this.log.push({ type: 'leave', seat: e.seat });
       }
       this.state = msg.state;
-      this.enqueue({ state: msg.state, events: msg.events });
+      this.enqueue({ state: msg.state, events: msg.events }, [], Number(msg.pause) || 0);
     } else if (msg.t === 'emote') {
-      this.hud.emote(msg.seat, msg.emoji);
-    } else if (msg.t === 'away') {
-      this.hud.setAway(msg.seat);
+      // After whatever is still being shown, so a reaction does not come before the move it is about.
+      this.chain = this.chain.then(() => {
+        if (this.alive) this.hud.emote(msg.seat, String(msg.emoji));
+      });
+    } else if (msg.t === 'link') {
+      const info = this.seats.find((s) => s.seat === msg.seat);
+      if (!info || info.kind !== 'human') return;
+      if (msg.link === 'lost' || msg.link === 'cover') info.link = msg.link;
+      else delete info.link;
+      this.hud.setLink(info.seat, info.link ?? 'ok');
+    } else if (msg.t === 'due') {
+      this.dueIn(Number(msg.due) || 0);
     }
+  }
+
+  /**
+   * The server runs no clock. It says in how long something is due (a turn
+   * running out, a lost player's time to come back), and a phone tells it when
+   * that time has come. If another phone was quicker, the server just says
+   * what is due next.
+   */
+  private dueIn(ms: number): void {
+    clearTimeout(this.dueTimer);
+    if (this.held) return;
+    const place = Math.max(0, this.seats.findIndex((s) => s.seat === this.o.viewSeat));
+    this.dueTimer = window.setTimeout(() => this.o.link?.send({ t: 'tick' }), ms + TICK_MARGIN_MS + place * TICK_STAGGER_MS);
   }
 
   /** Send a reaction from the local player. */
   sendEmote(emoji: string): void {
-    if (this.o.role === 'guest') this.o.guest?.send({ t: 'emote', emoji });
-    else this.emote(this.o.viewSeat, emoji);
+    this.o.link?.send({ t: 'emote', emoji });
   }
 
   private emote(seat: number, emoji: string): void {
     this.hud.emote(seat, emoji);
-    this.o.host?.broadcast({ t: 'emote', seat, emoji });
   }
 
   // ------------------------------------------------------------------- flow
@@ -137,12 +160,12 @@ export class Session {
     return info.kind === 'human' && info.owner === 'local';
   }
 
-  private localInput(action: Action): void {
+  private localInput(action: Exclude<Action, { type: 'leave' }>): void {
     const s = this.state;
     if (!this.inputOpen || !this.isLocalHuman(currentPlayer(s).seat)) return;
     if (action.type === 'roll' ? s.phase !== 'roll' : s.phase !== 'move' || !s.legal.includes(action.token)) return;
     this.closeInput();
-    if (this.o.role === 'guest') this.o.guest?.send({ t: 'act', action });
+    if (this.o.role === 'online') this.o.link?.send({ t: 'act', action });
     else this.apply(action);
   }
 
@@ -153,14 +176,13 @@ export class Session {
     this.view.setPickable(-1, []);
   }
 
-  /** Authoritative: apply an action to the real state. Never called on a guest. */
+  /** Apply an action to the real state. Only for a game this phone runs. */
   private apply(action: Action): void {
     const result = act(this.state, action);
     if (!result.events.length) return;
     this.closeInput();
     this.state = result.state;
     this.log.push(action);
-    this.o.host?.broadcast({ t: 'update', events: result.events, state: maskState(result.state) });
     // Every bot sees what happened; some of them have something to say about it.
     const reactions: [number, string][] = [];
     for (const [seat, bot] of this.bots) {
@@ -170,10 +192,16 @@ export class Session {
     this.enqueue(result, reactions);
   }
 
-  /** Animate results strictly in order; ask for the next action once the board has caught up. */
-  private enqueue(result: Result, reactions: [number, string][] = []): void {
+  /**
+   * Animate results strictly in order; ask for the next action once the board
+   * has caught up. `pause` is how long a computer player on the server should
+   * seem to think before its move is shown.
+   */
+  private enqueue(result: Result, reactions: [number, string][] = [], pause = 0): void {
     this.queued++;
     this.chain = this.chain.then(async () => {
+      if (!this.alive) return;
+      if (pause > 0) await sleep(Math.min(pause, 3000) / this.view.speed);
       if (!this.alive) return;
       await this.view.play(result.events, result.state, (e) => this.onEvent(e));
       if (!this.alive) return;
@@ -187,6 +215,10 @@ export class Session {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     if (e.type === 'roll') (this.rolls[e.seat] ??= []).push(e.value);
     else if (e.type === 'turn') this.hud.setTurn(e.seat);
+    else if (e.type === 'leave') {
+      this.hud.setLeft(e.seat);
+      this.hud.toast(`🚪 ${name(e.seat)} left the game`);
+    }
     else if (e.type === 'pass') {
       this.hud.toast(
         e.reason === 'threeSixes' ? `Three sixes! ${name(e.seat)} loses the turn`
@@ -199,19 +231,23 @@ export class Session {
 
   private prompt(): void {
     clearTimeout(this.timer);
+    if (this.held) return;
     const s = this.state;
     if (s.phase === 'over') {
       this.hud.setTurn(-1);
+      clearTimeout(this.dueTimer);
       this.o.onOver(s);
       return;
     }
     const seat = currentPlayer(s).seat;
     const info = this.seats.find((x) => x.seat === seat)!;
     this.hud.setTurn(seat);
-    const authoritative = this.o.role !== 'guest';
 
-    if (authoritative && (info.kind === 'bot' || info.away)) {
-      this.timer = window.setTimeout(() => this.botAct(), (s.phase === 'roll' ? 520 : 420) / this.view.speed);
+    if (this.o.role === 'local' && info.kind === 'bot') {
+      // A bot makes up its mind as its turn starts, then takes as long over the
+      // move as the choice was close: at once if forced, a moment if it had to think.
+      const wait = s.phase === 'roll' ? BOT_ROLL_MS : BOT_MOVE_MS + this.botChoice().doubt * BOT_PONDER_MS;
+      this.timer = window.setTimeout(() => this.botAct(), wait / this.view.speed);
       return;
     }
 
@@ -219,39 +255,38 @@ export class Session {
       this.inputOpen = true;
       if (s.phase === 'roll') {
         this.view.setDiceActive(true);
-        this.hud.hint(seat, 'Tap the dice');
+        this.hud.hint(seat, 'Tap to roll');
       } else if (new Set(s.legal.map((t) => currentPlayer(s).tokens[t])).size === 1) {
         // Every legal token stands on the same square, so there is no real choice to make.
         this.timer = window.setTimeout(() => this.localInput({ type: 'move', token: s.legal[0] }), 280);
-        return;
       } else {
         this.view.setPickable(seat, s.legal);
         this.hud.hint(seat, 'Pick a token');
       }
     }
-
-    // Online, nobody can hold the table hostage: after the limit a bot plays the turn.
-    if (this.o.role === 'host') this.timer = window.setTimeout(() => this.botAct(), TURN_LIMIT_MS);
   }
 
-  /** Have a bot play the current turn: the seat's own bot, or a stand-in if a person sits there. */
+  /** Have the seat's bot play the current turn. */
   private botAct(): void {
     if (!this.alive || this.state.phase === 'over') return;
+    if (this.state.phase === 'roll') return this.apply({ type: 'roll' });
+    this.apply({ type: 'move', token: this.botChoice().token });
+  }
+
+  /** What the bot on turn plays in the current position. It decides once, however often it is asked. */
+  private botChoice(): Choice {
     const s = this.state;
-    if (s.phase === 'roll') return this.apply({ type: 'roll' });
+    if (this.decided?.state === s) return this.decided.choice;
     const seat = currentPlayer(s).seat;
     const info = this.seats.find((x) => x.seat === seat)!;
-    if (info.kind !== 'bot' || !info.bot) {
-      // A stand-in plays one move cold, with no memory of the game and no plan.
-      return this.apply({ type: 'move', token: pickMove(s, STAND_IN) });
-    }
     // A seated bot keeps its memory, and its plan, for the whole game.
     let bot = this.bots.get(seat);
-    if (!bot) this.bots.set(seat, bot = new Bot(characterOf(info.bot, info.level ?? 'pro'), seat));
-    const token = bot.move(s);
+    if (!bot) this.bots.set(seat, bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat));
+    const choice = bot.choose(s);
     const tell = bot.tell();
     if (tell) this.emote(seat, tell);
-    this.apply({ type: 'move', token });
+    this.decided = { state: s, choice };
+    return choice;
   }
 }
 

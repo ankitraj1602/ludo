@@ -9,7 +9,7 @@
 // weights.ts. Nothing here reads the dice seed: the model sees only the board.
 
 import { LAYOUT, TOKENS, absIndex, type Arms } from '../engine/board';
-import { isBlocked, isShielded, layoutOf, sameTeam, type GameState, type PlayerState } from '../engine/game';
+import { isBlocked, isOut, isShielded, layoutOf, sameTeam, type GameState, type PlayerState } from '../engine/game';
 import { MODEL } from './weights';
 
 /** Where each group of weights starts, for one board size. */
@@ -163,8 +163,11 @@ export function winChances(s: GameState, weights: number[] | undefined = MODEL[m
   const trained = weights?.length === SHAPE[s.arms].size ? weights : null;
   const each = s.players.map((p) => (trained ? strength(s, p, trained) : roughStrength(s, p)));
   const sides = sidesOf(s);
-  // A partnership is as strong as the average of its players.
-  const strengths = sides.map((members) => members.reduce((sum, m) => sum + each[m], 0) / members.length);
+  // A partnership is as strong as the average of its players still in the game. A side with nobody left cannot win.
+  const strengths = sides.map((members) => {
+    const playing = members.filter((m) => !isOut(s, s.players[m].seat));
+    return playing.length ? playing.reduce((sum, m) => sum + each[m], 0) / playing.length : -Infinity;
+  });
   const top = Math.max(...strengths);
   const exp = strengths.map((v) => Math.exp(v - top));
   const total = exp.reduce((a, b) => a + b, 0);

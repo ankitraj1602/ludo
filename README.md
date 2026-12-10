@@ -2,12 +2,15 @@
 
 A 3D Ludo for Android and iOS, built as one TypeScript codebase and wrapped with Capacitor.
 
-- **Play anywhere**: against bots, pass-and-play on one phone with bots in any spare seats, or online with friends through a 5-letter room code or invite link.
+- **Play anywhere**: against bots, pass-and-play on one phone with bots in any spare seats, online with friends through a 6-digit room number or invite link, or online with anyone through matchmaking.
 - **Two to six players**: a four-arm board for up to four, a six-arm board for five or six, with 2v2 and 3v3 team play.
-- **No game servers**: online rooms are peer-to-peer (WebRTC). The host's phone runs the rules; a free signalling broker only introduces the players.
-- **Verifiable dice**: the dice seed is locked (hashed) before the first roll and revealed at the end; every guest's device replays the game to check it. Nothing in the game ever changes or filters a roll.
+- **A game server that costs next to nothing**: online games are run by a small server on Cloudflare (`server/`), which sleeps whenever nobody is moving and writes to its database about once a minute. See "The game server" below.
+- **No accounts**: nobody signs up or logs in. A player is a secret key made on the device; the server knows the player by a hash of it.
+- **Games that survive a phone dropping out**: the game is on the server, not on a phone. A player whose connection drops, or who closes the app, gets their seat back when they return.
+- **Same friends again**: people who have played in a room together can open that room again with one tap, and it keeps their scores.
+- **Verifiable dice**: the dice seed is locked (hashed) before the first roll and revealed at the end; every player's device replays the game to check it. Nothing in the game ever changes or filters a roll.
 - **Honest bots**: a cast of eight labelled characters, each playable at Easy, Pro or Legend. A bot never poses as a person, never sees the dice in advance, and treats every seat the same whether a person or a bot sits there.
-- **Modes**: Classic, Rush (short games), Surge (power tiles).
+- **Modes**: Full game (`classic`), Quick game (`rush`, short games), Power game (`surge`, power tiles). The names in brackets are the ones the code and the bot lab use.
 
 ## Rules
 
@@ -22,10 +25,15 @@ A 3D Ludo for Android and iOS, built as one TypeScript codebase and wrapped with
 
 ```
 npm install
+npm run server:db  # once: create the game server's local database
+npm run server     # the game server, on this computer, at ws://localhost:8787
 npm run dev        # play in the browser at http://localhost:5173
-npm test           # rules-engine and bot tests
-npm run build      # production web build in dist/
+npm test           # rules, bots, matchmaking and table tests
+npm run server:test  # pretend phones play whole games against the running server
+npm run build      # typecheck everything, then the production web build in dist/
 ```
+
+Playing against the computer or on one phone needs no server. To try online play alone, open `http://localhost:5173` and `http://[::1]:5173` in two tabs: the browser treats them as two different players.
 
 ## How the bots play
 
@@ -37,8 +45,90 @@ Every bot scores the board its move would leave. On top of that:
 - **Game plans**: for a few moves at a time a bot commits to hunting, digging in or making a run, chosen to suit the position. Its moves stay sound, but which sound move it prefers changes with the plan. Now and then it lets the plan show with an emote (🎯 🛡️ 💨), and one of them bluffs.
 - **Table sense**: bots lean on whoever is winning, play their sharpest when behind, and loosen up when comfortably ahead. The win-chance model tells them who is ahead; it also drives the live percentage beside each player.
 - **Memory**: a bot holds a grudge for a few turns against whoever captured it, and reacts with an emote now and then.
+- **Thinking time**: a bot plays a forced or obvious move at once and takes up to a second longer over a close call, so a pause means it really had something to weigh.
 
 The cast (names, backstories, quotes) is in `src/ai/cast.ts`. The player's record against each member at each level is kept on the device and shown on their profile.
+
+## The game server
+
+Every online game is played at a table on the server. The phones are screens: each sends what its player does and shows what the server sends back. That is what makes a game survive any phone leaving, stops anyone cheating by changing the app, and lets a record or a scoreboard be believed.
+
+It runs on Cloudflare Workers. Each table is one Durable Object (`server/src/room.ts`) around the table logic in `src/table/table.ts`, which is plain TypeScript with no Cloudflare in it and is tested as such. The rules engine and the computer players are the same code the app uses.
+
+### What keeps it cheap
+
+A server like this is paid for the time it is awake and for what it writes. A game of Ludo is mostly people thinking, so:
+
+- **The table sleeps between moves.** Connections are held open by Cloudflare while the table's code is not running (WebSocket hibernation), and the "still there" heartbeat is answered without waking it.
+- **A move is not written to the database.** Everything a table knows is under a kilobyte or two. After every change it is attached to the open connections, which is free and survives the sleep. It is written to storage when the game starts, about once a minute after that, and when the last person disconnects.
+- **No clock runs.** The server tells the phones in how long something is due (a turn running out, a lost player's time to come back) and a phone tells it when that time has come; the server checks against its own clock. The only alarm is for a game nobody is connected to.
+- **Computer players cost a fraction of a millisecond.** They move at once, in the same wake-up as the move before theirs. The phones are told how long each should seem to think, and play it out at that pace.
+- **A finished game with strangers is one database write**, for all its players together. A game among friends writes one small record: the group's scoreboard.
+
+At Cloudflare's prices when this was written, that comes to very roughly $30 to $50 for a million four-player games on top of the $5 a month of the paid plan, most of it the once-a-minute writes. Writing every move instead would cost more than ten times that. Check the figures against Cloudflare's current price list before relying on them; `checkpointMs` in `src/table/table.ts` is the setting that trades cost against how much of a game a server restart can lose.
+
+### Tables
+
+| Kind | How people get there | Who is let in | Somebody leaves |
+| --- | --- | --- | --- |
+| With anyone (`open`) | Matchmaking | Whoever matchmaking sends | Their seat is out; the last side playing wins |
+| Room with a number (`room`) | A 6-digit number or an invite link | Anyone with the number, until the game starts | A computer player covers until they are back |
+| A group's own room (`group`) | Tapping a saved group | Only the group's members | The same |
+
+In a room, the person who has been there longest chooses the game and starts it. The others see what is chosen and wait.
+
+### Playing with anyone
+
+Matchmaking (`src/matchmaking/service.ts`, run by `server/src/matchmaker.ts`) only decides which table a player goes to.
+
+- **One request per player per game.** The player's phone connects once, to `/play/<format>`; the server asks matchmaking which table is filling and hands the connection to it. There is no polling.
+- **One small record per format.** Matchmaking remembers only the table that is filling right now and how busy the format has been.
+- **Nothing runs between requests.** A table is not closed by a timer. It carries the time at which it closes.
+- **Empty seats go to computer players.** A table that does not fill in time starts anyway. The wait adapts: short when the format is busy, up to 15 seconds when it is quiet. Computer players in these games are labelled and play at Easy. A player nobody joined is sent to play the computer on their own phone, which needs no server at all.
+- **Somebody who leaves is not replaced.** Their tokens come off the board, their panel is stamped LEFT, and the last side still playing wins. A player who misses two turns in a row counts as having left, and so does one whose connection drops and is not back within 15 seconds.
+- **Strangers are told nothing about each other** but a name.
+
+There are two formats, both Quick games: two players (`duel`) and four (`table`). Each format added splits the people waiting, so every one of them fills more slowly.
+
+```
+npm run matchsim                                   # waits, table sizes and cost per player at six levels of traffic
+npm run matchsim -- --format table --rates 5,20    # one format at chosen arrivals per minute
+npm run matchsim -- --min 6000 --max 20000 --patience 3  # try other waits (milliseconds) before changing TUNING
+```
+
+### When a phone drops out
+
+- **A lost connection.** The app says "still there" every 5 seconds and takes 12 seconds of silence to mean the connection is gone. It then connects again to the same table, trying for about half a minute. The server knows the player by their key and gives them their seat back, with the game as it stands.
+- **The app was closed.** The app remembers the table it was at. Opened again within three hours, it goes straight back if the game is still on.
+- **The same player twice.** A second connection by the same player takes the seat; the first is told the game is open on another screen.
+- **The dice stay checkable.** A phone that was away for part of a game checks the rolls from the point where it came back (`verifyGame` with a `Base`).
+- **The server is restarted** (a new version is deployed). Connections drop and the phones connect again. A game carries on from its last save, so up to a minute of it may be replayed. A room that was still waiting to start is forgotten, and its people have to make it again.
+
+### Deploying it
+
+Needs a Cloudflare account. The free plan is enough to start; its daily limits are the first thing a busy day runs into.
+
+```
+npx wrangler login
+npx wrangler d1 create ludo-nova     # then put the database_id it prints into server/wrangler.jsonc
+npx wrangler d1 migrations apply ludo-nova --remote --config server/wrangler.jsonc
+npm run server:deploy
+npm run server:test -- wss://<the address deploy printed>
+```
+
+Then build the app with `VITE_SERVER_URL` set to that address (`wss://…`). A release build without it does not offer online play.
+
+Still to do on the server side: a limit on requests per address (best set in Cloudflare's dashboard once there is real traffic to look at: many phones share one address on mobile networks), and clearing out groups nobody has used for a long time.
+
+## Players, records and groups
+
+There is no login. The first time the app runs it makes a random secret key and keeps it (`src/player.ts`). The key goes only to the game server, over the connection, never in an address. The server never stores it: it knows the player by a hash of it, the player's id, and it is the id that a friend's phone is told. So nobody can pass for somebody else, and nobody has to sign up. The price is that a player who clears the app's data, or changes phone, starts again as somebody new.
+
+- **Three separate records** (`src/stats.ts`), shown on the Me tab: against the computer, with anyone (per format), and with friends. Games on one phone with several people on it are not counted for anybody.
+- **Against the computer** is counted on the device, and nowhere else.
+- **With anyone** is counted by the server, in its database (one row per player and format), and sent to the phone when a game ends. A game counts from its start: walking out of one that is going badly is a game played and not won. A win because everybody else left counts only for a player who is still connected.
+- **Groups** (`src/groups.ts`). The first time people start a game in a room together, the server makes them a group. After that, tapping the group under Online opens the group's own room, with no number to pass round, and only its members are let in.
+- **A scoreboard per group**, kept by the server in the group's room and shown on every member's phone. It can be shared as text from the group's page.
 
 ## Bot lab
 
@@ -81,12 +171,17 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | --- | --- |
 | `src/engine/` | Rules engine. Pure and deterministic: `(state, action) -> (state, events)`. |
 | `src/ai/` | The cast, their characters at each level, the look-ahead search and the win-chance model. |
-| `scripts/` | Bot lab: arena, sparring bots, self-play training, tuning. Not shipped in the app. |
+| `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking simulation and the end-to-end server test. Not shipped in the app. |
 | `src/view/` | three.js board, tokens, dice, animation, sound. |
-| `src/net/` | Peer-to-peer rooms. |
+| `src/table/` | A table on the game server: the messages (`protocol.ts`) and the logic that seats people, runs the game and its computer players, and decides what happens when someone goes (`table.ts`). No Cloudflare in it. |
+| `src/matchmaking/` | Which table a player who wants to play with anyone goes to. |
+| `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, and the database's schema. |
+| `src/net/link.ts` | The app's connection to a table. |
+| `src/groups.ts` | The phone's copy of the player's groups and their scoreboards. |
+| `src/stats.ts`, `src/player.ts`, `src/storage.ts` | The player's own records, the device-made key and id, and what is kept on the device. |
 | `src/fair.ts` | Dice commitment and replay verification. |
-| `src/session.ts` | Runs one game: local, as host, or as guest. |
+| `src/session.ts` | Shows and drives one game on the phone, whether the phone runs it or the server does. |
 | `src/ui/` | Menus, lobby, in-game HUD. |
 | `src/platform.ts` | The few native-app differences (share sheet, back button, invite links). |
 
-Set `VITE_PUBLIC_URL` at build time to the address where the web build is hosted, so invite links created inside the native app point somewhere friends can open.
+Set `VITE_PUBLIC_URL` at build time to the address where the web build is hosted, so invite links created inside the native app point somewhere friends can open. Set `VITE_SERVER_URL` to the game server's address to turn on online play.

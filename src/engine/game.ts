@@ -28,17 +28,17 @@ type ModeRules = Omit<Rules, 'teams'>;
 
 export const MODES: Record<ModeId, { name: string; rules: ModeRules; six: Partial<ModeRules> }> = {
   classic: {
-    name: 'Classic',
+    name: 'Full game',
     rules: { tokensToWin: 4, startOnBoard: 0, powerTiles: false, blocks: true, yardRolls: 3 },
     six: { tokensToWin: 2, startOnBoard: 1 },
   },
   rush: {
-    name: 'Rush',
+    name: 'Quick game',
     rules: { tokensToWin: 2, startOnBoard: 1, powerTiles: false, blocks: true, yardRolls: 3 },
     six: { tokensToWin: 1 },
   },
   surge: {
-    name: 'Surge',
+    name: 'Power game',
     rules: { tokensToWin: 3, startOnBoard: 1, powerTiles: true, blocks: true, yardRolls: 3 },
     six: { tokensToWin: 2 },
   },
@@ -56,11 +56,11 @@ export function rulesFor(mode: ModeId, players: number, teams = false, house?: P
 
 /** One line that tells a player what a set of rules asks of them. */
 export function describeRules(r: Rules): string {
-  const count = ['no', 'one', 'two', 'three', 'all four'][r.tokensToWin];
+  // Short sentences, plain words and digits: they have to be easy to read and to translate.
   return [
-    r.startOnBoard ? 'One token starts on the board.' : 'Roll a six to launch.',
-    r.tokensToWin === 4 ? 'Bring all four home.' : `First to bring ${count} home wins.`,
-    r.powerTiles ? 'Power tiles drop on the track.' : '',
+    r.startOnBoard ? 'One token starts on the board.' : 'Roll a 6 to bring a token out.',
+    r.tokensToWin === 1 ? 'Bring 1 token home to win.' : `Bring ${r.tokensToWin} tokens home to win.`,
+    r.powerTiles ? 'Lucky squares give powers.' : '',
   ].filter(Boolean).join(' ');
 }
 
@@ -102,9 +102,15 @@ export interface GameState {
   round: number;
   tiles: PowerTile[];
   winners: number[];
+  /** Seats whose players have left the game. They take no more turns and their tokens are off the board. */
+  out: number[];
 }
 
-export type Action = { type: 'roll' } | { type: 'move'; token: number };
+/**
+ * 'leave' takes a player out of the game for good. It is not something a
+ * player on turn does: whoever runs the game applies it when a player is gone.
+ */
+export type Action = { type: 'roll' } | { type: 'move'; token: number } | { type: 'leave'; seat: number };
 
 export type GameEvent =
   | { type: 'roll'; seat: number; value: number }
@@ -115,6 +121,7 @@ export type GameEvent =
   | { type: 'spawn'; abs: number; kind: PowerKind }
   | { type: 'pass'; seat: number; reason: 'noMove' | 'threeSixes' | 'retry' }
   | { type: 'turn'; seat: number; extra: boolean }
+  | { type: 'leave'; seat: number }
   | { type: 'win'; seats: number[] };
 
 export interface Result {
@@ -163,6 +170,7 @@ export function createGame(opts: GameOptions): GameState {
     round: 0,
     tiles: [],
     winners: [],
+    out: [],
   };
 }
 
@@ -178,6 +186,7 @@ export const homeCount = (s: GameState, p: PlayerState): number => {
   return n;
 };
 export const isDone = (s: GameState, p: PlayerState): boolean => homeCount(s, p) >= s.rules.tokensToWin;
+export const isOut = (s: GameState, seat: number): boolean => s.out.includes(seat);
 export const isShielded = (s: GameState, p: PlayerState, token: number): boolean => p.shields[token] > s.round;
 export const progress = (p: PlayerState): number => p.tokens.reduce((sum, t) => sum + t + 1, 0);
 
@@ -202,7 +211,7 @@ export function isBlocked(s: GameState, p: PlayerState, token: number): boolean 
 /** Seats ordered best to worst: winners first, then by tokens home, then by distance covered. */
 export function standings(s: GameState): number[] {
   const score = (p: PlayerState) =>
-    (s.winners.includes(p.seat) ? 1e6 : 0) + homeCount(s, p) * 1000 + progress(p);
+    (s.winners.includes(p.seat) ? 1e6 : 0) - (isOut(s, p.seat) ? 1e6 : 0) + homeCount(s, p) * 1000 + progress(p);
   return [...s.players].sort((a, b) => score(b) - score(a)).map((p) => p.seat);
 }
 
@@ -213,12 +222,33 @@ function clone(s: GameState): GameState {
     legal: s.legal.slice(),
     tiles: s.tiles.map((t) => ({ ...t })),
     winners: s.winners.slice(),
+    out: s.out.slice(),
   };
 }
 
-// mulberry32
+/** The dice generator (mulberry32) moves its state on by this much for every number it draws. */
+const RNG_STEP = 0x6d2b79f5;
+/** The number that undoes a multiplication by RNG_STEP, modulo 2^32 (found by Newton's iteration). */
+const RNG_STEP_INVERSE = (() => {
+  let inverse = RNG_STEP;
+  for (let i = 0; i < 5; i++) inverse = Math.imul(inverse, 2 - Math.imul(RNG_STEP, inverse));
+  return inverse;
+})();
+
+/** How many numbers a game that started from `seed` has drawn by the time its generator stands at `rng`. */
+export const drawsSince = (seed: number, rng: number): number => Math.imul(rng - seed, RNG_STEP_INVERSE) >>> 0;
+
+/**
+ * The same position with the dice generator set to where a game started from
+ * `seed` stands after `drawn` draws. A game that moves to another phone goes on
+ * from a seed of that phone's choosing; a phone that joins part of the way
+ * through uses this to replay what it saw once the seed is revealed.
+ */
+export const reseed = (state: GameState, seed: number, drawn = 0): GameState =>
+  ({ ...state, rng: ((seed >>> 0) + Math.imul(drawn, RNG_STEP)) >>> 0 });
+
 function nextRand(s: GameState): number {
-  s.rng = (s.rng + 0x6d2b79f5) >>> 0;
+  s.rng = (s.rng + RNG_STEP) >>> 0;
   let t = s.rng;
   t = Math.imul(t ^ (t >>> 15), t | 1);
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -249,7 +279,7 @@ function advance(s: GameState, ev: GameEvent[]): void {
   const n = s.players.length;
   for (let i = 0; i < n; i++) {
     s.turn = (s.turn + 1) % n;
-    if (!isDone(s, s.players[s.turn])) break;
+    if (!isDone(s, s.players[s.turn]) && !isOut(s, s.players[s.turn].seat)) break;
   }
   s.round++;
   if (s.rules.powerTiles && s.tiles.length < s.arms - 1 && s.round % SPAWN_EVERY === 0) spawnTile(s, ev);
@@ -317,10 +347,10 @@ function land(s: GameState, ev: GameEvent[], p: PlayerState, token: number): boo
   return bonus;
 }
 
-function checkWin(s: GameState, ev: GameEvent[]): boolean {
-  const cur = currentPlayer(s);
-  const side = s.players.filter((p) => sameTeam(s, p.seat, cur.seat));
-  if (!side.every((p) => isDone(s, p))) return false;
+/** The side of `seat` wins once every one of its players still in the game has finished. */
+function checkWin(s: GameState, ev: GameEvent[], seat = currentPlayer(s).seat): boolean {
+  const side = s.players.filter((p) => sameTeam(s, p.seat, seat) && !isOut(s, p.seat));
+  if (!side.length || !side.every((p) => isDone(s, p))) return false;
   s.winners = side.map((p) => p.seat);
   s.phase = 'over';
   s.legal = [];
@@ -372,8 +402,41 @@ function doMove(s: GameState, ev: GameEvent[], token: number): void {
   }
 }
 
-/** Apply a player action. An illegal action returns the state unchanged with no events. */
+function doLeave(s: GameState, ev: GameEvent[], seat: number): void {
+  const p = playerAt(s, seat);
+  const home = LAYOUT[s.arms].home;
+  const onTurn = currentPlayer(s).seat === seat;
+  // Tokens already home stay there; the rest come off the board, so they neither block nor can be captured.
+  p.tokens = p.tokens.map((pos) => (pos === home ? pos : -1));
+  p.shields.fill(0);
+  s.out.push(seat);
+  ev.push({ type: 'leave', seat });
+
+  const left = s.players.filter((q) => !isOut(s, q.seat));
+  if (left.every((q) => sameTeam(s, q.seat, left[0].seat))) {
+    // Nobody is left to play against: the last side standing wins.
+    s.winners = left.map((q) => q.seat);
+    s.phase = 'over';
+    s.legal = [];
+    ev.push({ type: 'win', seats: s.winners });
+    return;
+  }
+  // A partner who had already finished was only waiting for the one who left.
+  if (checkWin(s, ev, seat)) return;
+  if (onTurn) advance(s, ev);
+}
+
+/** Apply an action. An illegal action returns the state unchanged with no events. */
 export function act(state: GameState, action: Action): Result {
+  if (action.type === 'leave') {
+    if (state.phase === 'over' || isOut(state, action.seat) || !state.players.some((p) => p.seat === action.seat)) {
+      return { state, events: [] };
+    }
+    const s = clone(state);
+    const ev: GameEvent[] = [];
+    doLeave(s, ev, action.seat);
+    return { state: s, events: ev };
+  }
   if (action.type === 'roll') {
     if (state.phase !== 'roll') return { state, events: [] };
     const s = clone(state);

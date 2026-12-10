@@ -1,0 +1,28 @@
+// The game server: a Cloudflare Worker with two kinds of Durable Object and one D1 database.
+//   npm run server          run it on this computer (no account needed)
+//   npm run server:deploy   put it on Cloudflare
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "ludo-nova",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // For node:crypto, whose hash can be asked for without waiting.
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "TABLE", "class_name": "TableRoom" },
+      { "name": "MATCH", "class_name": "Matchmaker" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom", "Matchmaker"] }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ludo-nova",
+      // Filled in when the database is made on Cloudflare (wrangler d1 create ludo-nova). Not used when running locally.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+}
