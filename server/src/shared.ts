@@ -8,6 +8,12 @@ export interface Env {
   TABLE: DurableObjectNamespace<TableRoom>;
   MATCH: DurableObjectNamespace<Matchmaker>;
   DB: D1Database;
+  /** Counts what each address asks of the server (see guard.ts). */
+  LIMIT: RateLimit;
+  /** Counts the error reports each address sends. */
+  REPORTS: RateLimit;
+  /** How many messages one connection may send in ten seconds before it is cut (see Meter in guard.ts). */
+  MESSAGE_LIMIT: number;
 }
 
 /** What the Worker tells a table about a connection it passes on. */

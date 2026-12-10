@@ -18,13 +18,17 @@
 //   minute of a game if the server is restarted under it.
 //
 //   No clock runs. The phones say when something is due (see `tick` in the
-//   protocol). The only alarm ever set is for a game nobody is connected to.
+//   protocol). An alarm is set only for a game nobody is connected to, and
+//   for a result that could not be written down and has to be tried again.
 
 import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import { newId } from '../../src/matchmaking/protocol';
 import { CLOSE, type GroupWire, PING, PONG, type ServerMsg, type Tally } from '../../src/table/protocol';
 import { type Deps, type Effect, type Output, recordGame, type Snapshot, Table, upsertGroup } from '../../src/table/table';
+import { type Debt, Debts } from './debts';
+import { Meter } from './guard';
+import { failure, log } from './log';
 import { type Env, matchmaker, PASS_HEADER, type Pass } from './shared';
 
 /** What rides along with each connection while the object sleeps. */
@@ -42,6 +46,12 @@ const MAX_MESSAGE = 2048;
 const MAX_SOCKETS = 16;
 const TABLE = 'table';
 const GROUP = 'group';
+/** In a group's room: the last game written on its scoreboard, so that none is written twice. */
+const GROUP_LAST = 'groupLast';
+/** A result that cannot be written is tried again at once after these pauses, before it is put aside for later. */
+const QUICK_RETRY_MS = [150, 600];
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const deps: Deps = {
   hash: (text) => createHash('sha256').update(text).digest('hex'),
@@ -54,18 +64,27 @@ const deps: Deps = {
 
 const attached = (ws: WebSocket): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { id: '' };
 
+// A game already counted in a record (`last`) changes nothing and returns no row.
 const UPSERT = `
-  INSERT INTO records (pid, board, games, wins, streak, best, updated) VALUES (?1, ?2, 1, ?3, ?3, ?3, ?4)
+  INSERT INTO records (pid, board, games, wins, streak, best, updated, last) VALUES (?1, ?2, 1, ?3, ?3, ?3, ?4, ?5)
   ON CONFLICT (pid, board) DO UPDATE SET
     games = games + 1,
     wins = wins + ?3,
     streak = CASE WHEN ?3 = 1 THEN streak + 1 ELSE 0 END,
     best = MAX(best, CASE WHEN ?3 = 1 THEN streak + 1 ELSE 0 END),
-    updated = ?4
+    updated = ?4,
+    last = ?5
+  WHERE last IS NOT ?5
   RETURNING games, wins, streak, best`;
 
 export class TableRoom extends DurableObject<Env> {
   private table: Table | null = null;
+  private meter = new Meter(Number(this.env.MESSAGE_LIMIT) || undefined);
+  private debts = new Debts(
+    this.ctx.storage,
+    async (debt) => void (await this.pay(debt)),
+    (debt, err) => log('error', 'result_lost', { type: debt.type, game: debt.game, ...failure(err) }),
+  );
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -84,7 +103,8 @@ export class TableRoom extends DurableObject<Env> {
     snap ??= (await this.ctx.storage.get<Snapshot>(TABLE)) ?? null;
     // Another event may have built the table while storage was being read.
     if (this.table) return this.table;
-    const table = (this.table = new Table(deps, snap));
+    const table = new Table(deps, snap);
+    this.table = table;
     // Anyone the stored table remembers who is not connected now dropped out while nobody was looking.
     if (snap)
       await this.settle(
@@ -127,8 +147,8 @@ export class TableRoom extends DurableObject<Env> {
       try {
         await this.effect(effect, send);
       } catch (err) {
-        // A record or a score that could not be written must not stop the game.
-        console.error(`effect ${effect.type} failed`, err);
+        // Nothing that goes wrong beside the game may stop the game.
+        log('error', 'effect_failed', { type: effect.type, ...failure(err) });
       }
     }
     for (const { conn, code } of out.closes) {
@@ -151,10 +171,10 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'clear':
         await storage.delete(TABLE);
-        await storage.deleteAlarm();
+        await this.arm();
         break;
       case 'wake':
-        await storage.setAlarm(effect.at);
+        await this.arm();
         break;
       case 'groupSave':
         await storage.put(GROUP, effect.group);
@@ -166,12 +186,8 @@ export class TableRoom extends DurableObject<Env> {
         break;
       }
       case 'groupResult': {
-        const group = (await this.groupRoom(effect.group.id).groupRecord(
-          effect.group,
-          effect.played,
-          effect.winners,
-        )) as unknown as GroupWire;
-        await this.settle(table.groupKnown(group, Date.now()));
+        const { type, game, group, played, winners } = effect;
+        await this.record({ type, game, group, played, winners });
         break;
       }
       case 'left':
@@ -181,17 +197,66 @@ export class TableRoom extends DurableObject<Env> {
         await matchmaker(this.env).close(effect.format, effect.lobby);
         break;
       case 'result': {
-        // One write for the whole table, whatever its size.
-        const now = Date.now();
-        const upsert = this.env.DB.prepare(UPSERT);
-        const results = await this.env.DB.batch<Tally>(effect.players.map((p) => upsert.bind(p.pid, effect.board, p.won ? 1 : 0, now)));
+        const { type, game, board } = effect;
+        const players = effect.players.map(({ pid, won }) => ({ pid, won }));
+        const tallies = await this.record({ type, game, board, at: Date.now(), players });
         effect.players.forEach((p, i) => {
-          const tally = results[i]?.results?.[0];
-          if (p.conn && tally) send(p.conn, { t: 'record', board: effect.board, tally });
+          const tally = tallies?.[i];
+          if (p.conn && tally) send(p.conn, { t: 'record', board, tally });
         });
         break;
       }
     }
+  }
+
+  /**
+   * Write a finished game down. If that fails it is tried again at once, and
+   * if it still fails it is put aside to be tried later (see debts.ts): the
+   * game is over either way, and its players are not kept waiting.
+   */
+  private async record(debt: Debt): Promise<(Tally | undefined)[] | null> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.pay(debt);
+      } catch (err) {
+        if (attempt < QUICK_RETRY_MS.length) {
+          await sleep(QUICK_RETRY_MS[attempt]);
+          continue;
+        }
+        log('warn', 'result_owed', { type: debt.type, game: debt.game, ...failure(err) });
+        await this.debts.owe(debt, Date.now());
+        await this.arm();
+        return null;
+      }
+    }
+  }
+
+  /** Write a finished game down, once. Throws if it could not be written. */
+  private async pay(debt: Debt): Promise<(Tally | undefined)[] | null> {
+    if (debt.type === 'result') {
+      // One write for the whole table, whatever its size.
+      const upsert = this.env.DB.prepare(UPSERT);
+      const results = await this.env.DB.batch<Tally>(
+        debt.players.map((p) => upsert.bind(p.pid, debt.board, p.won ? 1 : 0, debt.at, debt.game)),
+      );
+      return debt.players.map((_, i) => results[i]?.results?.[0]);
+    }
+    // What comes back from another object has lost the exact type it had; it is the group all the same.
+    const group = (await this.groupRoom(debt.group.id).groupRecord(
+      debt.group,
+      debt.played,
+      debt.winners,
+      debt.game,
+    )) as unknown as GroupWire;
+    if (this.table) await this.settle(this.table.groupKnown(group, Date.now()));
+    return null;
+  }
+
+  /** Set the one alarm this object has to the earliest thing it is wanted for, or take it away. */
+  private async arm(): Promise<void> {
+    const times = [this.table?.wakeAt ?? null, await this.debts.next()].filter((at): at is number => at !== null);
+    if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
+    else await this.ctx.storage.deleteAlarm();
   }
 
   private groupRoom(id: string): DurableObjectStub<TableRoom> {
@@ -231,16 +296,32 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const { id, ticket } = attached(ws);
+    const now = Date.now();
+    if (!this.meter.allow(id, now)) return this.eject(ws, 'flood');
     let data: unknown;
     try {
       if (typeof message !== 'string' || message.length > MAX_MESSAGE) throw new Error('not a message');
       data = JSON.parse(message);
     } catch {
-      return ws.close(CLOSE.bad, 'bad message');
+      return this.eject(ws, 'bad_message');
     }
     const table = await this.wake();
-    const { id, ticket } = attached(ws);
-    await this.settle(table.message(id, data, Date.now(), ticket));
+    await this.settle(table.message(id, data, now, ticket));
+  }
+
+  /** Cut a connection that is not behaving as the app does. To the table, its player has dropped out. */
+  private async eject(ws: WebSocket, why: string): Promise<void> {
+    log('warn', 'ejected', { why });
+    const { id } = attached(ws);
+    this.meter.forget(id);
+    try {
+      ws.close(CLOSE.bad, why);
+    } catch {
+      /* already closed */
+    }
+    const table = await this.wake();
+    await this.settle(table.close(id, Date.now()), ws);
   }
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
@@ -249,18 +330,27 @@ export class TableRoom extends DurableObject<Env> {
     } catch {
       /* already closed */
     }
-    const table = await this.wake();
-    await this.settle(table.close(attached(ws).id, Date.now()), ws);
+    await this.dropped(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    const table = await this.wake();
-    await this.settle(table.close(attached(ws).id, Date.now()), ws);
+    await this.dropped(ws);
   }
 
-  async alarm(): Promise<void> {
+  private async dropped(ws: WebSocket): Promise<void> {
+    const { id } = attached(ws);
+    this.meter.forget(id);
     const table = await this.wake();
+    await this.settle(table.close(id, Date.now()), ws);
+  }
+
+  /** Woken for a game nobody is connected to, for a result that is still owed, or both. */
+  async alarm(): Promise<void> {
+    await this.debts.settle(Date.now());
+    const table = await this.wake();
+    // The table does nothing if it was not its time yet.
     await this.settle(table.alarm(Date.now()));
+    await this.arm();
   }
 
   // ------------------------------------------------- a saved group's own room
@@ -270,9 +360,11 @@ export class TableRoom extends DurableObject<Env> {
     return this.keep(upsertGroup(await this.known(next.id), next));
   }
 
-  /** A room's game is over: write it on the group's scoreboard. */
-  async groupRecord(next: GroupWire, played: string[], winners: string[]): Promise<GroupWire> {
-    return this.keep(recordGame(upsertGroup(await this.known(next.id), next), played, winners));
+  /** A room's game is over: write it on the group's scoreboard. Told of the same game again, it changes nothing. */
+  async groupRecord(next: GroupWire, played: string[], winners: string[], game: string): Promise<GroupWire> {
+    const group = upsertGroup(await this.known(next.id), next);
+    if ((await this.ctx.storage.get<string>(GROUP_LAST)) === game) return group;
+    return this.keep(recordGame(group, played, winners), game);
   }
 
   private async known(id: string): Promise<GroupWire | null> {
@@ -281,8 +373,9 @@ export class TableRoom extends DurableObject<Env> {
     return group?.id === id ? group : null;
   }
 
-  private async keep(group: GroupWire): Promise<GroupWire> {
-    await this.ctx.storage.put(GROUP, group);
+  private async keep(group: GroupWire, game?: string): Promise<GroupWire> {
+    // The scoreboard and the game that changed it are written together, or not at all.
+    await this.ctx.storage.put(game ? { [GROUP]: group, [GROUP_LAST]: game } : { [GROUP]: group });
     // If members are in the group's room right now, they see the new scores at once.
     if (this.table) await this.settle(this.table.groupKnown(group, Date.now()));
     return group;

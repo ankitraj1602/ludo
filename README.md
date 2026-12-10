@@ -31,7 +31,11 @@ npm run dev        # play in the browser at http://localhost:5173
 npm test           # rules, bots, matchmaking and table tests
 npm run server:test  # pretend phones play whole games against the running server
 npm run build      # typecheck everything, then the production web build in dist/
+npm run lint       # formatting and mistakes a machine can find (Biome); npm run format fixes what it can
+npm run check      # lint, typecheck, tests and build: what must pass before anything is pushed
 ```
+
+Every push to `main` and every pull request runs the same checks, and the end-to-end server test, on GitHub (`.github/workflows/ci.yml`).
 
 Playing against the computer or on one phone needs no server. To try online play alone, open `http://localhost:5173` and `http://[::1]:5173` in two tabs: the browser treats them as two different players.
 
@@ -104,21 +108,32 @@ npm run matchsim -- --min 6000 --max 20000 --patience 3  # try other waits (mill
 - **The dice stay checkable.** A phone that was away for part of a game checks the rolls from the point where it came back (`verifyGame` with a `Base`).
 - **The server is restarted** (a new version is deployed). Connections drop and the phones connect again. A game carries on from its last save, so up to a minute of it may be replayed. A room that was still waiting to start is forgotten, and its people have to make it again.
 
+### Keeping it standing
+
+- **What one address may ask for** (`server/src/guard.ts`). Cloudflare's rate limiter counts every connection against the address it comes from: making a room is dear, looking one up by its number is limited to thirty a minute (which is what stops somebody trying numbers until a room opens), and coming back to a game is cheap, so that a poor connection never locks its own player out. An address over its allowance is told to wait a minute. Many phones share an address on mobile networks, so the allowances (`ratelimits` in `server/wrangler.jsonc`) are far above what one person does; they are numbers to watch.
+- **What one connection may say.** A connection that sends more than a hundred messages in ten seconds is cut. A player sends a handful.
+- **A result is never dropped because something was down.** If a finished game cannot be written to the records or to a group's scoreboard, it is tried again at once, then kept in the table's storage and tried at growing intervals for about nine hours (`server/src/debts.ts`). Every result carries the name of its game, and a game already counted is not counted again, so trying twice is safe.
+- **Errors are written down where they can be found.** The server logs one line of JSON per event (`server/src/log.ts`); the lines with `level: "error"` are the ones that matter. The app reports its own errors to the server, which logs them the same way (`src/report.ts`, event `client_error`): what went wrong, in which version, on what kind of device, and nothing about who the player is.
+- **`/health`** answers when the server is up, for an uptime monitor to ask.
+
+Two things have to be set up by hand in the Cloudflare dashboard, once, because they belong to the account and not to the code: a notification for errors of the Worker (Notifications, then Workers alerts), and, if wanted, an uptime check on `/health`.
+
 ### Deploying it
 
-Needs a Cloudflare account. The free plan is enough to start; its daily limits are the first thing a busy day runs into.
+The server exists three times and they share nothing: on this computer, as `staging` (for trying a version out) and as `production` (the one players use). All three are in `server/wrangler.jsonc`.
 
 ```
 npx wrangler login
-npx wrangler d1 create ludo-nova     # then put the database_id it prints into server/wrangler.jsonc
-npx wrangler d1 migrations apply ludo-nova --remote --config server/wrangler.jsonc
-npm run server:deploy
+npx wrangler d1 create ludo-nova-staging   # once; put the database_id it prints into the staging part of server/wrangler.jsonc
+npm run server:deploy:staging              # brings the database up to date, then deploys
 npm run server:test -- wss://<the address deploy printed>
 ```
 
-Then build the app with `VITE_SERVER_URL` set to that address (`wss://…`). A release build without it does not offer online play.
+A version goes to production only after it has been through staging: `npx wrangler d1 create ludo-nova` once, then `npm run server:deploy:production`.
 
-Still to do on the server side: a limit on requests per address (best set in Cloudflare's dashboard once there is real traffic to look at: many phones share one address on mobile networks), and clearing out groups nobody has used for a long time.
+Then build the app with `VITE_SERVER_URL` set to the server's address (`wss://…`). A release build without it does not offer online play.
+
+Still to do on the server side: clearing out groups nobody has used for a long time, and a load test, so that the cost and the limits above rest on measurements.
 
 ## Players, records and groups
 
@@ -175,8 +190,8 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/view/` | three.js board, tokens, dice, animation, sound. |
 | `src/table/` | A table on the game server: the messages (`protocol.ts`) and the logic that seats people, runs the game and its computer players, and decides what happens when someone goes (`table.ts`). No Cloudflare in it. |
 | `src/matchmaking/` | Which table a player who wants to play with anyone goes to. |
-| `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, and the database's schema. |
-| `src/net/link.ts` | The app's connection to a table. |
+| `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, limits, retries, logs, and the database's schema. |
+| `src/net/link.ts`, `src/report.ts` | The app's connection to a table, and its error reports to the server. |
 | `src/groups.ts` | The phone's copy of the player's groups and their scoreboards. |
 | `src/stats.ts`, `src/player.ts`, `src/storage.ts` | The player's own records, the device-made key and id, and what is kept on the device. |
 | `src/fair.ts` | Dice commitment and replay verification. |

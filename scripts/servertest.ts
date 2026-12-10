@@ -15,6 +15,12 @@ import { type ClientMsg, PID_LENGTH, PING, PONG, PROTOCOL, pidText, type ServerM
 import { TIMING } from '../src/table/table';
 
 const SERVER = (process.argv[2] ?? 'ws://localhost:8787').replace(/\/+$/, '');
+/**
+ * A real server cuts a connection that sends faster than any phone could (MESSAGE_LIMIT in
+ * wrangler.jsonc). So against one, the scripted phones take this long over each move. The server
+ * on this computer has no such limit, and the games are played as fast as they will go.
+ */
+const PACE_MS = /\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(`${SERVER}/`) ? 0 : 150;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 class Phone {
@@ -33,7 +39,8 @@ class Phone {
   connect(path: string): Promise<this> {
     this.closed = null;
     return new Promise((resolve, reject) => {
-      const ws = (this.ws = new WebSocket(`${SERVER}/${path}`));
+      const ws = new WebSocket(`${SERVER}/${path}`);
+      this.ws = ws;
       ws.onerror = () => reject(new Error(`${this.name} could not connect to ${path}`));
       ws.onclose = (e) => (this.closed = e.code);
       ws.onmessage = (e) => this.take(String(e.data));
@@ -136,6 +143,7 @@ async function play(phones: Phone[], stop: () => boolean = () => false): Promise
     const s = mover.state!;
     // The server ends everything it sends for one move by saying what is due next, or that the game is over.
     const settled = phones.filter((p) => p.closed === null).map((p) => p.next(['due', 'reveal']));
+    if (PACE_MS) await sleep(PACE_MS);
     mover.say({ t: 'act', action: s.phase === 'roll' ? { type: 'roll' } : { type: 'move', token: s.legal[0] } });
     await Promise.all(settled);
   }

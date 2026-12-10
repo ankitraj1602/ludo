@@ -1,8 +1,12 @@
 import './ui/styles.css';
-
+import { Capacitor } from '@capacitor/core';
 import { identify } from './player';
+import { watchErrors } from './report';
 import { App } from './ui/app';
 import { BoardView } from './view/scene';
+
+// First of all, so that a fault in starting up is reported too.
+watchErrors(Capacitor.getPlatform());
 
 const view = new BoardView(document.getElementById('stage') as HTMLCanvasElement);
 // Who the player is has to be known before the first screen, which lists their groups.

@@ -23,9 +23,12 @@ export class Matchmaker extends DurableObject<Env> {
 
   private store: Store = {
     update: async (key, change) => {
-      const queues = (this.queues ??= new Map(
-        [...(await this.ctx.storage.list<Queue>({ prefix: PREFIX }))].map(([name, queue]) => [name.slice(PREFIX.length), queue]),
-      ));
+      if (!this.queues) {
+        const stored = await this.ctx.storage.list<Queue>({ prefix: PREFIX });
+        // Another request may have read them while this one was waiting.
+        this.queues ??= new Map([...stored].map(([name, queue]) => [name.slice(PREFIX.length), queue]));
+      }
+      const queues = this.queues;
       const before = queues.get(key);
       const { next, result } = change(before ?? null);
       if (next) {

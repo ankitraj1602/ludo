@@ -28,7 +28,7 @@ export const cleanCode = (raw: string): string => raw.replace(/\D/g, '').slice(0
 export const NAME_LENGTH = 14;
 export const cleanName = (raw: unknown): string =>
   String(raw ?? '')
-    .replace(/[\u0000-\u001f]/g, '')
+    .replace(/\p{Cc}/gu, '')
     .trim()
     .slice(0, NAME_LENGTH) || 'Player';
 
@@ -177,7 +177,9 @@ export type ServerMsg =
   /** The app is too old to talk to this server. */
   | { t: 'old' }
   /** The same player has connected from somewhere else, which takes over. */
-  | { t: 'moved' };
+  | { t: 'moved' }
+  /** Too many connections from this address in a short time. Try again in a minute. */
+  | { t: 'busy' };
 
 export type ClientMsg =
   | { t: 'hello'; v: number; key: string; name: string }

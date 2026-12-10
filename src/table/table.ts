@@ -47,6 +47,9 @@ import {
   type StartMsg,
 } from './protocol';
 
+/** A game is named by the start of the lock on its dice. */
+export const GAME_ID_LENGTH = 24;
+
 export interface Timing {
   /** How long a player has for a turn among friends, and among strangers. */
   turnMs: number;
@@ -136,6 +139,8 @@ interface Game {
   missed: Record<number, number>;
   /** When the game was last written to storage. */
   saved: number;
+  /** Nobody is connected: when the game is to be given up, or its lost players put out (see `alarm`). */
+  wake?: number;
 }
 
 /** Everything a table knows. Plain data, a few kilobytes at most. */
@@ -165,12 +170,15 @@ export type Setup =
 
 /** Something for the server to do besides sending messages. */
 export type Effect =
-  /** A game with strangers is over: write it into the players' records, and tell those still connected. */
-  | { type: 'result'; board: FormatId; players: { pid: string; conn: string; won: boolean }[] }
+  /**
+   * A game with strangers is over: write it into the players' records, and tell those still connected.
+   * `game` names the game, so that writing it down twice counts it once.
+   */
+  | { type: 'result'; game: string; board: FormatId; players: { pid: string; conn: string; won: boolean }[] }
   /** A room's people start a game: make sure their group exists, and fetch its scores. */
   | { type: 'groupOpen'; group: GroupWire }
   /** A room's game is over: write it on the group's scoreboard. */
-  | { type: 'groupResult'; group: GroupWire; played: string[]; winners: string[] }
+  | { type: 'groupResult'; game: string; group: GroupWire; played: string[]; winners: string[] }
   /** The saved group's own room changed its record: store it. */
   | { type: 'groupSave'; group: GroupWire }
   /** A player gave up waiting at a table of strangers: their place is free again. */
@@ -306,12 +314,19 @@ export class Table {
     });
   }
 
-  /** The time asked for with `wake` has come. */
+  /** When the table wants `alarm` called, or null if it does not: a game is on and nobody is connected to it. */
+  get wakeAt(): number | null {
+    const game = this.s.game;
+    return game && this.live && !this.s.people.length ? (game.wake ?? null) : null;
+  }
+
+  /** The time asked for with `wake` has come. Called too early, or for no reason, it does nothing. */
   alarm(now: number): Output {
     return this.run(now, () => {
       const game = this.s.game;
       // Somebody came back in the meantime, or the game ended.
       if (!game || !this.live || this.watched()) return;
+      if (game.wake !== undefined && now < game.wake - this.timing.slackMs) return;
       if (!game.drop) {
         // Friends who have all gone do not get a result for a game they did not finish.
         this.s.game = undefined;
@@ -337,7 +352,8 @@ export class Table {
 
   private run(now: number, change: () => void): Output {
     this.now = now;
-    const out: Output = (this.out = { sends: [], closes: [], effects: [] });
+    const out: Output = { sends: [], closes: [], effects: [] };
+    this.out = out;
     this.early = null;
     change();
     this.s.n++;
@@ -795,10 +811,8 @@ export class Table {
     if (!game || !this.live || this.s.people.length) return;
     const waits = game.seats.filter((x) => x.link === 'lost').map((x) => x.until ?? 0);
     game.saved = this.now;
-    this.out.effects.push(
-      { type: 'save' },
-      { type: 'wake', at: game.drop ? Math.max(this.now, ...waits) : this.now + this.timing.abandonMs },
-    );
+    game.wake = game.drop ? Math.max(this.now, ...waits) : this.now + this.timing.abandonMs;
+    this.out.effects.push({ type: 'save' }, { type: 'wake', at: game.wake });
   }
 
   /** The game is over, or has nobody left to play it. */
@@ -808,13 +822,15 @@ export class Table {
     const winners = game.state.winners;
     this.all({ t: 'reveal', seed: game.seed, salt: game.salt });
     const people = game.seats.filter((x) => x.kind === 'human' && x.pid);
+    // The lock on the dice is different for every game, which makes it a name for the game.
+    const id = game.commit.slice(0, GAME_ID_LENGTH);
     s.game = undefined;
     this.bots.clear();
     this.out.effects.push({ type: 'clear' });
     if (s.kind === 'open') {
       // Winning because everybody else is gone counts only for a player who is there to see it.
       const players = people.map((x) => ({ pid: x.pid!, conn: x.conn ?? '', won: winners.includes(x.seat) && !!x.conn }));
-      this.out.effects.push({ type: 'result', board: s.format!, players });
+      this.out.effects.push({ type: 'result', game: id, board: s.format!, players });
       // The table has done its work. Another game means other players.
       for (const p of s.people) this.out.closes.push({ conn: p.conn, code: CLOSE.done });
       s.people = [];
@@ -828,7 +844,7 @@ export class Table {
         this.out.effects.push({ type: 'groupSave', group: s.group });
         this.all({ t: 'score', group: s.group });
       } else {
-        this.out.effects.push({ type: 'groupResult', group: s.group, played, winners: won });
+        this.out.effects.push({ type: 'groupResult', game: id, group: s.group, played, winners: won });
       }
     }
     // The people still here are back in the room, where the one who runs it can start another game.

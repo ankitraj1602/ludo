@@ -943,7 +943,7 @@ export class App {
         return void this.tryVerify();
       case 'score': {
         const group = parseGroup(msg.group);
-        if (!group || !group.members.some((m) => m.pid === playerId())) return;
+        if (!group?.members.some((m) => m.pid === playerId())) return;
         const kept = keepGroup(group);
         if (this.group?.id === kept.id) {
           this.group = kept;
@@ -978,6 +978,10 @@ export class App {
         return this.error('Please update the app to play online.');
       case 'moved':
         return this.error('This game is now open on another screen.');
+      case 'busy':
+        // Too much was asked of the server from this address. Trying again at once would only make it worse.
+        if (this.session || this.resuming) return this.cut('lost');
+        return this.error('Too many tries. Please wait a minute and try again.');
       case 'due':
         // In a waiting room for a game with anyone, what is due is the start of the game.
         if (!this.session) return this.startDue(Number(msg.due) || 0);
@@ -1076,7 +1080,7 @@ export class App {
     this.resuming = false;
     if (lobby.kind === 'group') {
       const group = parseGroup(lobby.group);
-      if (group && group.members.some((m) => m.pid === playerId())) keepGroup(group);
+      if (group?.members.some((m) => m.pid === playerId())) keepGroup(group);
     }
     const session = this.session;
     // After a game the result stays on show; the room is one tap away.
@@ -1119,7 +1123,7 @@ export class App {
     this.fair = { commit: String(msg.commit) };
     const me = playerId();
     const group = parseGroup(msg.group);
-    this.group = group && group.members.some((m) => m.pid === me) ? keepGroup(group, false) : null;
+    this.group = group?.members.some((m) => m.pid === me) ? keepGroup(group, false) : null;
     this.board = isFormat(msg.board) ? msg.board : null;
     if (this.board) {
       const format = this.board;

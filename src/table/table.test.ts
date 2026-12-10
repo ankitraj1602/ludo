@@ -289,9 +289,15 @@ describe('a room with a number', () => {
     const [wake] = room.effect('wake');
     expect(wake.at).toBe(room.now + TIMING.abandonMs);
     expect(room.table.exists).toBe(true);
+    expect(room.table.wakeAt).toBe(wake.at);
+    // Woken too early, for something else, it leaves the game alone.
+    room.take(room.table.alarm(room.now + 1000));
+    expect(room.table.exists).toBe(true);
+    expect(room.table.wakeAt).toBe(wake.at);
     room.now = wake.at;
     room.take(room.table.alarm(room.now));
     expect(room.table.exists).toBe(false);
+    expect(room.table.wakeAt).toBeNull();
     expect(room.table.snapshot()).toBeNull();
     expect(room.effect('groupResult')).toHaveLength(0);
   });
@@ -340,6 +346,7 @@ describe('a table of strangers', () => {
     expect(await diceHold(room, 'a')).toBe(true);
     const [result] = room.effect('result');
     expect(result.board).toBe('duel');
+    expect(result.game).toBe(room.views.get('a')!.start.commit.slice(0, 24));
     expect(result.players.find((p) => p.won)?.pid).toBe(state.winners[0] === 0 ? pid(1) : pid(2));
     expect(result.players).toHaveLength(2);
     // The table has done its work.
