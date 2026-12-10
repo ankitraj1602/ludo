@@ -42,8 +42,14 @@ class Phone {
       const ws = new WebSocket(`${SERVER}/${path}`);
       this.ws = ws;
       ws.onerror = () => reject(new Error(`${this.name} could not connect to ${path}`));
-      ws.onclose = (e) => (this.closed = e.code);
-      ws.onmessage = (e) => this.take(String(e.data));
+      // Over a real network an old connection can finish closing after the phone has connected again.
+      // What it says then is not about the connection the phone has now.
+      ws.onclose = (e) => {
+        if (this.ws === ws) this.closed = e.code;
+      };
+      ws.onmessage = (e) => {
+        if (this.ws === ws) this.take(String(e.data));
+      };
       ws.onopen = () => {
         this.say({ t: 'hello', v: PROTOCOL, key: this.key, name: this.name });
         resolve(this);
@@ -308,8 +314,10 @@ async function main(): Promise<void> {
     console.log(`  nobody moves for ${Math.round(wait / 1000)} s, long enough for the server to put the table to sleep…`);
     const before = other.log.length;
     await sleep(wait);
+    // Both phones have to hear what happened before either moves again: they do not hear it at the same moment.
+    const heard = Promise.all([a, b].map((p) => p.next(['due', 'reveal'])));
     other.say({ t: 'tick' });
-    await other.next(['due', 'reveal']);
+    await heard;
     check(
       'it remembers the game, and plays the turn of the player who took too long',
       other.log.length > before && (other.state?.out.length ?? 1) === 0,
