@@ -132,7 +132,7 @@ npm run server:test -- wss://<the address deploy printed>
 
 A version goes to production only after it has been through staging: `npx wrangler d1 create ludo-nova` once, then `npm run server:deploy:production`.
 
-Then build the app with `VITE_SERVER_URL` set to the server's address (`wss://…`). A release build without it does not offer online play.
+The app is told where its server is when it is built: `VITE_SERVER_URL` (`wss://…`). `npm run build:staging` builds it against the staging server, whose address is in `.env.staging`; the production address goes in `.env.production` once that server exists. A release build without an address does not offer online play.
 
 Still to do on the server side: clearing out groups nobody has used for a long time, and a load test, so that the cost and the limits above rest on measurements.
 
