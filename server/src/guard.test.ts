@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressKey, COST, Meter } from './guard';
+import { addressKey, COST, Guesses, Meter } from './guard';
 
 describe('the name an address is counted under', () => {
   it('is the address itself for IPv4', () => {
@@ -51,5 +51,50 @@ describe('how much a connection may say', () => {
     meter.allow('a', 1001);
     meter.forget('a');
     expect(meter.allow('a', 1002)).toBe(true);
+  });
+});
+
+describe('wrong room numbers', () => {
+  it('are allowed a few, then every number is refused', () => {
+    const guesses = new Guesses([], 3, 1000);
+    for (let i = 0; i < 3; i++) {
+      expect(guesses.attempt(i)).toBe(true);
+      expect(guesses.settle(true, i)).toHaveLength(i + 1);
+    }
+    expect(guesses.attempt(10)).toBe(false);
+  });
+
+  it('do not count against someone who gets the number right', () => {
+    const guesses = new Guesses([], 3, 1000);
+    for (let i = 0; i < 50; i++) {
+      expect(guesses.attempt(i)).toBe(true);
+      expect(guesses.settle(false, i)).toBeNull();
+    }
+  });
+
+  it('are held to the limit even when many are tried at the same instant', () => {
+    const guesses = new Guesses([], 3, 1000);
+    const allowed = Array.from({ length: 100 }, () => guesses.attempt(0)).filter(Boolean).length;
+    expect(allowed).toBe(3);
+    // Those that turn out right give their place back.
+    guesses.settle(false, 1);
+    expect(guesses.attempt(2)).toBe(true);
+  });
+
+  it('are forgotten after a while', () => {
+    const guesses = new Guesses([], 2, 1000);
+    guesses.attempt(0);
+    guesses.settle(true, 0);
+    guesses.attempt(500);
+    guesses.settle(true, 500);
+    expect(guesses.attempt(999)).toBe(false);
+    expect(guesses.attempt(1000)).toBe(true);
+    expect(guesses.settle(true, 1000)).toEqual([500, 1000]);
+  });
+
+  it('are remembered from before the server slept', () => {
+    const guesses = new Guesses([100, 200, 300], 3, 1000);
+    expect(guesses.attempt(400)).toBe(false);
+    expect(guesses.attempt(1100)).toBe(true);
   });
 });

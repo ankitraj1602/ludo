@@ -276,13 +276,14 @@ export class TableRoom extends DurableObject<Env> {
     if (pass.create && used) return new Response('In use\n', { status: 409 });
 
     const [client, server] = Object.values(new WebSocketPair());
-    const turnAway = (t: 'gone' | 'full'): Response => {
+    const turnAway = (t: 'full'): Response => {
       server.accept();
       server.send(JSON.stringify({ t } satisfies ServerMsg));
       server.close(CLOSE.done, t);
       return new Response(null, { status: 101, webSocket: client });
     };
-    if (pass.find && !used) return turnAway('gone');
+    // Said in a way the Worker can read: it is the Worker that tells the app, and counts wrong room numbers.
+    if (pass.find && !used) return new Response('No such table\n', { status: 404 });
     if (sockets.length >= MAX_SOCKETS) return turnAway('full');
 
     const setup =

@@ -1,4 +1,4 @@
-// The game server: a Cloudflare Worker with two kinds of Durable Object, one D1 database and two rate limiters.
+// The game server: a Cloudflare Worker with three kinds of Durable Object, one D1 database and two rate limiters.
 //
 // It exists three times over, and they share nothing:
 //   (top level)   on this computer            npm run server
@@ -13,12 +13,16 @@
   "compatibility_date": "2026-11-01",
   // For node:crypto, whose hash can be asked for without waiting.
   "compatibility_flags": ["nodejs_compat"],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom", "Matchmaker"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom", "Matchmaker"] }, { "tag": "v2", "new_sqlite_classes": ["Guard"] }],
   // Every log line is kept. Errors are the lines with level "error" (see src/log.ts).
   "observability": { "enabled": true, "head_sampling_rate": 1 },
 
   "durable_objects": {
-    "bindings": [{ "name": "TABLE", "class_name": "TableRoom" }, { "name": "MATCH", "class_name": "Matchmaker" }]
+    "bindings": [
+      { "name": "TABLE", "class_name": "TableRoom" },
+      { "name": "MATCH", "class_name": "Matchmaker" },
+      { "name": "GUARD", "class_name": "Guard" }
+    ]
   },
   "d1_databases": [
     {
@@ -33,21 +37,25 @@
     { "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 100000, "period": 60 } },
     { "name": "REPORTS", "namespace_id": "1002", "simple": { "limit": 100000, "period": 60 } }
   ],
-  // Nor on what one connection may send: the tests play whole games in seconds.
-  "vars": { "MESSAGE_LIMIT": 1000000 },
+  // Nor on what one connection may send, or on wrong room numbers: the tests play whole games in seconds.
+  "vars": { "MESSAGE_LIMIT": 1000000, "GUESS_LIMIT": 1000000 },
 
   "env": {
     "staging": {
       "name": "ludo-nova-staging",
       "durable_objects": {
-        "bindings": [{ "name": "TABLE", "class_name": "TableRoom" }, { "name": "MATCH", "class_name": "Matchmaker" }]
+        "bindings": [
+          { "name": "TABLE", "class_name": "TableRoom" },
+          { "name": "MATCH", "class_name": "Matchmaker" },
+          { "name": "GUARD", "class_name": "Guard" }
+        ]
       },
       "d1_databases": [
         // The id is what `wrangler d1 create ludo-nova-staging` printed.
         {
           "binding": "DB",
           "database_name": "ludo-nova-staging",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "11f8ec44-676c-46be-8c3a-faf48113673e",
           "migrations_dir": "migrations"
         }
       ],
@@ -56,13 +64,18 @@
         { "name": "LIMIT", "namespace_id": "2001", "simple": { "limit": 120, "period": 60 } },
         { "name": "REPORTS", "namespace_id": "2002", "simple": { "limit": 10, "period": 60 } }
       ],
-      // Messages one connection may send in ten seconds. A player sends a handful.
-      "vars": { "MESSAGE_LIMIT": 100 }
+      // Messages one connection may send in ten seconds (a player sends a handful), and wrong room numbers one
+      // address may try in ten minutes.
+      "vars": { "MESSAGE_LIMIT": 100, "GUESS_LIMIT": 30 }
     },
     "production": {
       "name": "ludo-nova",
       "durable_objects": {
-        "bindings": [{ "name": "TABLE", "class_name": "TableRoom" }, { "name": "MATCH", "class_name": "Matchmaker" }]
+        "bindings": [
+          { "name": "TABLE", "class_name": "TableRoom" },
+          { "name": "MATCH", "class_name": "Matchmaker" },
+          { "name": "GUARD", "class_name": "Guard" }
+        ]
       },
       "d1_databases": [
         // Not made yet. Until the id from `wrangler d1 create ludo-nova` is put here, this environment cannot be deployed.
@@ -77,7 +90,7 @@
         { "name": "LIMIT", "namespace_id": "3001", "simple": { "limit": 120, "period": 60 } },
         { "name": "REPORTS", "namespace_id": "3002", "simple": { "limit": 10, "period": 60 } }
       ],
-      "vars": { "MESSAGE_LIMIT": 100 }
+      "vars": { "MESSAGE_LIMIT": 100, "GUESS_LIMIT": 30 }
     }
   }
 }

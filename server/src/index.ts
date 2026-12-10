@@ -24,6 +24,7 @@ import { clientReport, MAX_REPORT } from './report';
 import { type Env, matchmaker, PASS_HEADER, type Pass } from './shared';
 
 // The two kinds of Durable Object. A Worker's main file may export these and its handlers, and nothing else.
+export { Guard } from './guesses';
 export { Matchmaker } from './matchmaker';
 export { TableRoom } from './room';
 
@@ -119,7 +120,17 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (where === 'room' && which !== undefined) {
     const code = cleanCode(which);
     if (code.length !== CODE_LENGTH || code !== which) return refuse('gone');
-    return pass(env, request, `r:${code}`, { setup: { kind: 'room', code }, find: true });
+    // Wrong numbers are counted exactly, for each address, so that nobody finds a room by trying them all.
+    const guard = env.GUARD.get(env.GUARD.idFromName(addressKey(request.headers.get('CF-Connecting-IP'))));
+    if (!(await guard.attempt())) return refuse('busy');
+    let found = false;
+    try {
+      const response = await pass(env, request, `r:${code}`, { setup: { kind: 'room', code }, find: true });
+      found = response.status !== 404;
+      return found ? response : refuse('gone');
+    } finally {
+      await guard.settle(!found);
+    }
   }
 
   if (where === 'group' && isId(which)) {
@@ -129,7 +140,11 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   if (where === 'table' && isId(which)) {
     // The table knows what it is; this only finds it. If its game is over, there is nothing to come back to.
-    return pass(env, request, `t:${which}`, { setup: { kind: 'open', format: 'duel', lobby: which, closes: 0 }, find: true });
+    const response = await pass(env, request, `t:${which}`, {
+      setup: { kind: 'open', format: 'duel', lobby: which, closes: 0 },
+      find: true,
+    });
+    return response.status === 404 ? refuse('gone') : response;
   }
 
   return refuse('gone');

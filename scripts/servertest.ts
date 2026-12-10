@@ -178,6 +178,8 @@ async function main(): Promise<void> {
     asha.say({ t: 'set', settings: { mode: 'rush', count: 4, teams: false, level: 'easy' } });
     asha.say({ t: 'start' });
     const start = await ravi.have('start');
+    // Over a real network the two phones do not hear of the start at the same moment.
+    await asha.have('start');
     check('both are seated with two computer players', start.seats.map((s) => s.kind).join() === 'human,human,bot,bot');
     asha.ping();
     const moves = await play([asha, ravi]);
@@ -212,8 +214,9 @@ async function main(): Promise<void> {
     await ravi.connect(`group/${score.id}`);
     await ravi.next(['lobby']);
     asha.say({ t: 'set', settings: { mode: 'rush', count: 2, teams: false, level: 'easy' } });
+    const started = Promise.all([asha.next(['start']), ravi.next(['start'])]);
     asha.say({ t: 'start' });
-    await ravi.next(['start']);
+    await started;
     await play([asha, ravi]);
     await sleep(300);
     const after = asha.last('score')!.group.score;

@@ -2,9 +2,17 @@
 // not playing: how much each address may ask of it, and how much each
 // connection may say.
 //
-// The counting itself is done by Cloudflare's rate limiter (see `ratelimits`
-// in wrangler.jsonc), which costs nothing and adds no delay worth the name.
-// What is decided here is what gets counted, and as what.
+// Two things do the counting.
+//
+// Cloudflare's rate limiter (see `ratelimits` in wrangler.jsonc) counts every
+// connection. It costs nothing and adds no delay worth the name, but it is a
+// brake and not a wall: measured on the real thing, it lets several times its
+// number through in a burst before it starts refusing, and then refuses only
+// some. That is enough to keep the bill and the load in hand.
+//
+// It is not enough where the count has to be right: someone trying room
+// numbers until one opens. Wrong room numbers are counted exactly, by an
+// object of their own for each address (`Guesses` below, guesses.ts).
 
 /**
  * What a connection costs the address it comes from, out of the allowance in
@@ -12,8 +20,8 @@
  *
  *   make    A new room. Costly on purpose: a room holds one of a million
  *           numbers for as long as someone is in it. Ten a minute.
- *   find    A room by its number. This is the limit that stops somebody
- *           trying numbers until one opens: thirty a minute.
+ *   find    A room by its number. Thirty a minute. (Wrong numbers have a
+ *           much stricter count of their own, below.)
  *   play    A game with anyone. Thirty a minute.
  *   back    A group's room, or the way back to a game. Cheap, so that a poor
  *           connection that drops again and again is never what locks a
@@ -73,5 +81,52 @@ export class Meter {
 
   forget(conn: string): void {
     this.seen.delete(conn);
+  }
+}
+
+/**
+ * Wrong room numbers from one address: at most `most` in any `windowMs`.
+ *
+ * A room's number is one of a million, so somebody trying numbers at random
+ * would sooner or later walk into a room of strangers. People who were sent a
+ * number get it right, or wrong once or twice. So it is the wrong ones that
+ * are counted, exactly, and an address that has too many is refused every
+ * number, right or wrong, until old ones have aged out. At thirty in ten
+ * minutes, finding one of a hundred waiting rooms by chance takes an address
+ * a couple of days.
+ *
+ * A try counts from the moment it is made, before it is known to be wrong, so
+ * that a hundred tries sent at the same instant are held to the same limit.
+ */
+export class Guesses {
+  /** Tries whose outcome is not known yet. */
+  private pending = 0;
+
+  /** @param wrong When each recent wrong number was tried, oldest first. */
+  constructor(
+    private wrong: number[] = [],
+    private most = 30,
+    private windowMs = 600_000,
+  ) {}
+
+  private prune(now: number): void {
+    while (this.wrong.length && now - this.wrong[0] >= this.windowMs) this.wrong.shift();
+  }
+
+  /** A number is about to be tried. False if this address may not try any for now. */
+  attempt(now: number): boolean {
+    this.prune(now);
+    if (this.wrong.length + this.pending >= this.most) return false;
+    this.pending++;
+    return true;
+  }
+
+  /** How the try came out. Returns the wrong tries to remember if this was one, or null if nothing changed. */
+  settle(wasWrong: boolean, now: number): number[] | null {
+    this.pending = Math.max(0, this.pending - 1);
+    if (!wasWrong) return null;
+    this.prune(now);
+    this.wrong.push(now);
+    return this.wrong;
   }
 }
