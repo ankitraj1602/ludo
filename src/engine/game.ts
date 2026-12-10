@@ -2,7 +2,7 @@
 // No DOM, no timers, no Math.random - the dice come from a seed stored in the
 // state, so a game can be replayed, verified, or run by a host for remote players.
 
-import { LAYOUT, TOKENS, absIndex, armsFor, type Arms, type Layout } from './board';
+import { type Arms, absIndex, armsFor, LAYOUT, type Layout, TOKENS } from './board';
 
 export type ModeId = 'classic' | 'rush' | 'surge';
 export type PowerKind = 'shield' | 'dash' | 'reroll';
@@ -61,7 +61,9 @@ export function describeRules(r: Rules): string {
     r.startOnBoard ? 'One token starts on the board.' : 'Roll a 6 to bring a token out.',
     r.tokensToWin === 1 ? 'Bring 1 token home to win.' : `Bring ${r.tokensToWin} tokens home to win.`,
     r.powerTiles ? 'Lucky squares give powers.' : '',
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export const DASH_STEPS = 3;
@@ -177,8 +179,7 @@ export function createGame(opts: GameOptions): GameState {
 export const layoutOf = (s: GameState): Layout => LAYOUT[s.arms];
 export const currentPlayer = (s: GameState): PlayerState => s.players[s.turn];
 export const playerAt = (s: GameState, seat: number): PlayerState => s.players.find((p) => p.seat === seat)!;
-export const sameTeam = (s: GameState, a: number, b: number): boolean =>
-  a === b || (s.rules.teams && a % 2 === b % 2);
+export const sameTeam = (s: GameState, a: number, b: number): boolean => a === b || (s.rules.teams && a % 2 === b % 2);
 export const homeCount = (s: GameState, p: PlayerState): number => {
   const home = LAYOUT[s.arms].home;
   let n = 0;
@@ -244,8 +245,10 @@ export const drawsSince = (seed: number, rng: number): number => Math.imul(rng -
  * from a seed of that phone's choosing; a phone that joins part of the way
  * through uses this to replay what it saw once the seed is revealed.
  */
-export const reseed = (state: GameState, seed: number, drawn = 0): GameState =>
-  ({ ...state, rng: ((seed >>> 0) + Math.imul(drawn, RNG_STEP)) >>> 0 });
+export const reseed = (state: GameState, seed: number, drawn = 0): GameState => ({
+  ...state,
+  rng: ((seed >>> 0) + Math.imul(drawn, RNG_STEP)) >>> 0,
+});
 
 function nextRand(s: GameState): number {
   s.rng = (s.rng + RNG_STEP) >>> 0;
@@ -317,9 +320,7 @@ function land(s: GameState, ev: GameEvent[], p: PlayerState, token: number): boo
   if (!L.safe.has(abs)) {
     // Decide who is protected before anything is removed, so partners sharing a
     // square protect each other whichever of them is looked at first.
-    const open = s.players.filter(
-      (o) => !sameTeam(s, o.seat, p.seat) && !(s.rules.blocks && sideCount(s, o.seat, abs) >= 2),
-    );
+    const open = s.players.filter((o) => !sameTeam(s, o.seat, p.seat) && !(s.rules.blocks && sideCount(s, o.seat, abs) >= 2));
     for (const o of open) {
       o.tokens.forEach((op, i) => {
         if (absIndex(L, o.seat, op) !== abs || isShielded(s, o, i)) return;

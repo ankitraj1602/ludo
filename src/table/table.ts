@@ -23,16 +23,28 @@
 //   carries along with the open connections instead of writing each move to a
 //   database.
 
-import { Bot, characterOf, decide, type BotMemory, type Choice, type Level } from '../ai/bots';
-import { BOT_IDS, CAST, type BotId } from '../ai/cast';
-import {
-  act, canTeam, createGame, currentPlayer, drawsSince, isOut, seatsFor, type Action, type GameState,
-} from '../engine/game';
+import { Bot, type BotMemory, type Choice, characterOf, decide, type Level } from '../ai/bots';
+import { BOT_IDS, type BotId, CAST } from '../ai/cast';
+import { type Action, act, canTeam, createGame, currentPlayer, drawsSince, type GameState, isOut, seatsFor } from '../engine/game';
 import { commitText } from '../fair';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import {
-  CLOSE, PID_LENGTH, PROTOCOL, ROOM_BOTS, cleanName, cleanSettings, isKey, pidText,
-  type GroupWire, type Kind, type LobbyInfo, type Member, type PublicSeat, type ServerMsg, type Settings, type StartMsg,
+  CLOSE,
+  cleanName,
+  cleanSettings,
+  type GroupWire,
+  isKey,
+  type Kind,
+  type LobbyInfo,
+  type Member,
+  PID_LENGTH,
+  PROTOCOL,
+  type PublicSeat,
+  pidText,
+  ROOM_BOTS,
+  type ServerMsg,
+  type Settings,
+  type StartMsg,
 } from './protocol';
 
 export interface Timing {
@@ -58,9 +70,17 @@ export interface Timing {
 }
 
 export const TIMING: Timing = {
-  turnMs: 30000, strangerTurnMs: 20000, strikes: 2, graceMs: 15000,
-  botRollMs: 520, botMoveMs: 320, botPonderMs: 900, showMs: 1500,
-  abandonMs: 5 * 60000, checkpointMs: 60000, slackMs: 150,
+  turnMs: 30000,
+  strangerTurnMs: 20000,
+  strikes: 2,
+  graceMs: 15000,
+  botRollMs: 520,
+  botMoveMs: 320,
+  botPonderMs: 900,
+  showMs: 1500,
+  abandonMs: 5 * 60000,
+  checkpointMs: 60000,
+  slackMs: 150,
 };
 
 /** How the computer player plays that covers for a person who is away or has run out of time. */
@@ -176,8 +196,7 @@ const mask = (s: GameState): GameState => ({ ...s, rng: 0 });
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 /** The id of the group these players make. The same people always make the same group, whoever counts them. */
-export const groupId = (hash: Deps['hash'], pids: string[]): string =>
-  hash(`ludo-nova:group:${[...pids].sort().join(',')}`).slice(0, 24);
+export const groupId = (hash: Deps['hash'], pids: string[]): string => hash(`ludo-nova:group:${[...pids].sort().join(',')}`).slice(0, 24);
 
 /** A group as it should be kept: who is in it and how they play from `next`, the scores from what was known. */
 export function upsertGroup(known: GroupWire | null, next: GroupWire): GroupWire {
@@ -208,7 +227,11 @@ export class Table {
   /** When each connection last sent a reaction. Not kept: it only stops a flood. */
   private emoted = new Map<string, number>();
 
-  constructor(private deps: Deps, snapshot: Snapshot | null = null, private timing: Timing = TIMING) {
+  constructor(
+    private deps: Deps,
+    snapshot: Snapshot | null = null,
+    private timing: Timing = TIMING,
+  ) {
     this.s = snapshot ?? { n: 0, settings: { ...DEFAULT }, people: [] };
   }
 
@@ -314,7 +337,7 @@ export class Table {
 
   private run(now: number, change: () => void): Output {
     this.now = now;
-    const out: Output = this.out = { sends: [], closes: [], effects: [] };
+    const out: Output = (this.out = { sends: [], closes: [], effects: [] });
     this.early = null;
     change();
     this.s.n++;
@@ -504,9 +527,13 @@ export class Table {
     if (s.kind === 'room') {
       // The people who play in a room together are a group from then on.
       const members = people.map(({ pid, name }) => ({ pid, name }));
-      const id = groupId(this.deps.hash, members.map((m) => m.pid));
+      const id = groupId(
+        this.deps.hash,
+        members.map((m) => m.pid),
+      );
       // The scores are the group's own room's to know. Those from the last game here will do until it answers.
-      s.group = members.length < 2 ? undefined : upsertGroup(s.group?.id === id ? s.group : null, { id, members, table: s.settings, score: {} });
+      s.group =
+        members.length < 2 ? undefined : upsertGroup(s.group?.id === id ? s.group : null, { id, members, table: s.settings, score: {} });
       if (s.group) this.out.effects.push({ type: 'groupOpen', group: s.group });
     } else if (s.kind === 'group' && s.group) {
       s.group = { ...s.group, table: s.settings };
@@ -516,8 +543,15 @@ export class Table {
     const { seed, salt } = this.deps.secret();
     const state = createGame({ mode: s.settings.mode, seats: nums, teams: s.settings.teams && canTeam(count), seed });
     s.game = {
-      seats, state, seed, salt, commit: this.deps.hash(commitText(seed, salt)), drop: open,
-      deadline: this.now + (open ? this.timing.strangerTurnMs : this.timing.turnMs), missed: {}, saved: this.now,
+      seats,
+      state,
+      seed,
+      salt,
+      commit: this.deps.hash(commitText(seed, salt)),
+      drop: open,
+      deadline: this.now + (open ? this.timing.strangerTurnMs : this.timing.turnMs),
+      missed: {},
+      saved: this.now,
     };
     this.bots.clear();
     for (const seat of seats) if (seat.conn) this.send(seat.conn, this.startFor(seat, false));
@@ -539,15 +573,24 @@ export class Table {
     const s = this.s;
     const game = s.game!;
     const open = s.kind === 'open';
-    const seats = game.seats.map((x): PublicSeat => ({
-      seat: x.seat, name: x.name, kind: x.kind,
-      ...(x.kind === 'bot' ? { bot: x.bot, level: x.level } : {}),
-      ...(x.link ? { link: x.link } : {}),
-      // Strangers are told a name and nothing else about each other.
-      ...(!open && x.pid ? { pid: x.pid } : {}),
-    }));
+    const seats = game.seats.map(
+      (x): PublicSeat => ({
+        seat: x.seat,
+        name: x.name,
+        kind: x.kind,
+        ...(x.kind === 'bot' ? { bot: x.bot, level: x.level } : {}),
+        ...(x.link ? { link: x.link } : {}),
+        // Strangers are told a name and nothing else about each other.
+        ...(!open && x.pid ? { pid: x.pid } : {}),
+      }),
+    );
     return {
-      t: 'start', seats, state: mask(game.state), you: seat.seat, commit: game.commit, drop: game.drop,
+      t: 'start',
+      seats,
+      state: mask(game.state),
+      you: seat.seat,
+      commit: game.commit,
+      drop: game.drop,
       ...(resumed ? { resumed, drawn: drawsSince(game.seed, game.state.rng) } : {}),
       ...(open ? { board: s.format } : {}),
       ...(!open && s.group ? { group: s.group } : {}),
@@ -562,8 +605,12 @@ export class Table {
     if (!seat || currentPlayer(game.state).seat !== seat.seat) return;
     // Rebuild the action from scratch so nothing unexpected rides along with it.
     const a = isObject(raw) ? raw : {};
-    const action: Action | null = a.type === 'roll' ? { type: 'roll' }
-      : a.type === 'move' && Number.isInteger(a.token) ? { type: 'move', token: a.token as number } : null;
+    const action: Action | null =
+      a.type === 'roll'
+        ? { type: 'roll' }
+        : a.type === 'move' && Number.isInteger(a.token)
+          ? { type: 'move', token: a.token as number }
+          : null;
     if (!action || !this.apply(action)) return;
     delete game.missed[seat.seat];
     this.advance(true, this.timing.showMs);
@@ -716,7 +763,8 @@ export class Table {
     this.emoted.delete(conn);
     const game = s.game;
     if (!game || !this.live) {
-      if (s.kind === 'open' && p.ticket && !game) this.out.effects.push({ type: 'left', format: s.format!, lobby: s.lobby!, ticket: p.ticket });
+      if (s.kind === 'open' && p.ticket && !game)
+        this.out.effects.push({ type: 'left', format: s.format!, lobby: s.lobby!, ticket: p.ticket });
       return this.lobby();
     }
     const seat = game.seats.find((x) => x.conn === conn);
@@ -747,7 +795,10 @@ export class Table {
     if (!game || !this.live || this.s.people.length) return;
     const waits = game.seats.filter((x) => x.link === 'lost').map((x) => x.until ?? 0);
     game.saved = this.now;
-    this.out.effects.push({ type: 'save' }, { type: 'wake', at: game.drop ? Math.max(this.now, ...waits) : this.now + this.timing.abandonMs });
+    this.out.effects.push(
+      { type: 'save' },
+      { type: 'wake', at: game.drop ? Math.max(this.now, ...waits) : this.now + this.timing.abandonMs },
+    );
   }
 
   /** The game is over, or has nobody left to play it. */

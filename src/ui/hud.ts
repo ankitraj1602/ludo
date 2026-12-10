@@ -1,13 +1,13 @@
 // In-game overlay: the four player panels, toasts, reactions and the result card.
 
 import { LEVELS } from '../ai/bots';
-import { CAST, type BotId } from '../ai/cast';
+import { type BotId, CAST } from '../ai/cast';
 import { winChances } from '../ai/features';
-import { homeCount, isOut, standings, type GameState } from '../engine/game';
-import type { Link } from '../table/protocol';
+import { type GameState, homeCount, isOut, standings } from '../engine/game';
 import type { SeatInfo } from '../session';
+import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
-import { SEAT_COLORS, type ScreenRect } from '../view/scene';
+import { type ScreenRect, SEAT_COLORS } from '../view/scene';
 import { h } from './dom';
 
 // Where each player's panel sits, going clockwise from the viewer's own seat.
@@ -82,25 +82,46 @@ export class Hud {
     this.note = h('div', { class: 'banner', hidden: true });
 
     let fast = false;
-    const speedBtn = h('button', { class: 'chip', title: 'Animation speed', onclick: () => {
-      fast = !fast;
-      speedBtn.textContent = fast ? '2×' : '1×';
-      handlers.onSpeed(fast);
-    } }, '1×');
-    const soundBtn = h('button', { class: 'chip', title: 'Sound', onclick: () => {
-      sfx.setMuted(!sfx.isMuted());
-      soundBtn.textContent = sfx.isMuted() ? '🔇' : '🔊';
-    } }, sfx.isMuted() ? '🔇' : '🔊');
-    nodes.push(h('div', { class: 'topbar' },
-      h('button', { class: 'chip', onclick: handlers.onLeave }, '✕ Leave'),
-      h('div', { class: 'spacer' }),
-      speedBtn,
-      soundBtn,
-    ));
+    const speedBtn = h(
+      'button',
+      {
+        class: 'chip',
+        title: 'Animation speed',
+        onclick: () => {
+          fast = !fast;
+          speedBtn.textContent = fast ? '2×' : '1×';
+          handlers.onSpeed(fast);
+        },
+      },
+      '1×',
+    );
+    const soundBtn = h(
+      'button',
+      {
+        class: 'chip',
+        title: 'Sound',
+        onclick: () => {
+          sfx.setMuted(!sfx.isMuted());
+          soundBtn.textContent = sfx.isMuted() ? '🔇' : '🔊';
+        },
+      },
+      sfx.isMuted() ? '🔇' : '🔊',
+    );
+    nodes.push(
+      h(
+        'div',
+        { class: 'topbar' },
+        h('button', { class: 'chip', onclick: handlers.onLeave }, '✕ Leave'),
+        h('div', { class: 'spacer' }),
+        speedBtn,
+        soundBtn,
+      ),
+    );
 
     if (handlers.onEmote) {
-      nodes.push(h('div', { class: 'emotes' }, ...EMOTES.map((e) =>
-        h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e))));
+      nodes.push(
+        h('div', { class: 'emotes' }, ...EMOTES.map((e) => h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e))),
+      );
     }
     nodes.push(this.toasts, this.note);
     this.root.replaceChildren(...nodes);
@@ -118,9 +139,15 @@ export class Hud {
   private avatar(info: SeatInfo, handlers: HudHandlers): HTMLElement {
     const bot = info.kind === 'bot' ? info.bot : undefined;
     if (!bot) return h('div', { class: 'avatar' }, info.name.slice(0, 1).toUpperCase());
-    return h('button', {
-      class: 'avatar bot', title: `About ${info.name}`, onclick: () => handlers.onBot?.(bot),
-    }, CAST[bot].avatar);
+    return h(
+      'button',
+      {
+        class: 'avatar bot',
+        title: `About ${info.name}`,
+        onclick: () => handlers.onBot?.(bot),
+      },
+      CAST[bot].avatar,
+    );
   }
 
   private subtitle(info: SeatInfo, state: GameState, viewSeat: number): string {
@@ -162,8 +189,7 @@ export class Hud {
       const panel = this.panels.get(p.seat);
       if (!panel) continue;
       const home = homeCount(state, p);
-      panel.pips.replaceChildren(...Array.from({ length: this.toWin }, (_, i) =>
-        h('i', { class: i < home ? 'on' : '' })));
+      panel.pips.replaceChildren(...Array.from({ length: this.toWin }, (_, i) => h('i', { class: i < home ? 'on' : '' })));
     }
   }
 
@@ -224,21 +250,31 @@ export class Hud {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     // With one person on this phone the result can be said to them directly, which names alone cannot do among strangers.
     const mine = this.seats.filter((s) => s.kind === 'human' && s.owner === 'local');
-    const title = mine.length === 1 && state.winners.includes(mine[0].seat)
-      ? (state.winners.length > 1 ? '🏆 Your team wins!' : '🏆 You win!')
-      : state.winners.map(name).join(' & ') + (state.winners.length > 1 ? ' win!' : ' wins!');
+    const title =
+      mine.length === 1 && state.winners.includes(mine[0].seat)
+        ? state.winners.length > 1
+          ? '🏆 Your team wins!'
+          : '🏆 You win!'
+        : state.winners.map(name).join(' & ') + (state.winners.length > 1 ? ' win!' : ' wins!');
     const rows = standings(state).map((seat, i) => {
       const p = state.players.find((x) => x.seat === seat)!;
       const left = isOut(state, seat);
-      return h('div', { class: left ? 'rank gone' : 'rank', style: `--c:${SEAT_COLORS[seat]}` },
+      return h(
+        'div',
+        { class: left ? 'rank gone' : 'rank', style: `--c:${SEAT_COLORS[seat]}` },
         h('span', { class: 'place' }, left ? '🚪' : state.winners.includes(seat) ? '🏆' : `${i + 1}`),
         h('span', { class: 'dot' }),
         h('span', { class: 'rname' }, name(seat)),
         h('span', { class: 'rhome' }, left ? 'Left' : `${homeCount(state, p)} home`),
       );
     });
-    this.root.append(h('div', { class: 'screen' },
-      h('div', { class: 'card result' }, h('h2', {}, title), ...rows, ...extra, h('div', { class: 'row' }, ...actions))));
+    this.root.append(
+      h(
+        'div',
+        { class: 'screen' },
+        h('div', { class: 'card result' }, h('h2', {}, title), ...rows, ...extra, h('div', { class: 'row' }, ...actions)),
+      ),
+    );
   }
 
   clear(): void {

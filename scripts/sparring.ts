@@ -3,9 +3,9 @@
 // These never change, so a result measured against them today can be compared
 // with one measured next year. They are not shipped in the game.
 
-import { absIndex } from '../src/engine/board';
-import { act, applyRoll, currentPlayer, layoutOf, playerAt, sameTeam, type GameState } from '../src/engine/game';
 import { balancedValues, threat } from '../src/ai/bots';
+import { absIndex } from '../src/engine/board';
+import { act, applyRoll, currentPlayer, type GameState, layoutOf, playerAt, sameTeam } from '../src/engine/game';
 
 interface Weights {
   capture: number;

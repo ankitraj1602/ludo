@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PROTOCOL, newId, type FormatId, type JoinReply } from './protocol';
-import { Matchmaker, TUNING, handle, waitFor } from './service';
+import { type FormatId, type JoinReply, newId, PROTOCOL } from './protocol';
+import { handle, Matchmaker, TUNING, waitFor } from './service';
 import { MemoryStore } from './store';
 
 /** A service on a clock the test moves by hand. */
@@ -8,7 +8,12 @@ function setup() {
   const store = new MemoryStore();
   const clock = { now: 1_000_000 };
   let lobbies = 0;
-  const service = new Matchmaker(store, () => clock.now, TUNING, () => `lobby${String(++lobbies).padStart(8, '0')}`);
+  const service = new Matchmaker(
+    store,
+    () => clock.now,
+    TUNING,
+    () => `lobby${String(++lobbies).padStart(8, '0')}`,
+  );
   const join = (peer: string, format: FormatId = 'table', dead?: string) =>
     service.join({ v: PROTOCOL, format, peer, ...(dead ? { dead } : {}) });
   return { store, clock, service, join };
@@ -146,7 +151,14 @@ describe('matchmaking', () => {
     const { service } = setup();
     const good = { v: PROTOCOL, format: 'table', peer: newId() };
     expect((await handle(service, 'join', good)).ok).toBe(true);
-    for (const bad of [null, 'join', { ...good, format: 'chess' }, { ...good, peer: 'x' }, { ...good, peer: 7 }, { ...good, dead: '../../etc' }]) {
+    for (const bad of [
+      null,
+      'join',
+      { ...good, format: 'chess' },
+      { ...good, peer: 'x' },
+      { ...good, peer: 7 },
+      { ...good, dead: '../../etc' },
+    ]) {
       expect(await handle(service, 'join', bad)).toEqual({ ok: false, error: 'request' });
     }
     expect(await handle(service, 'join', { ...good, v: PROTOCOL + 1 })).toEqual({ ok: false, error: 'version' });

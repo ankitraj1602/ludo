@@ -8,8 +8,8 @@
 // All the numbers are learned from self-play by scripts/train.ts and stored in
 // weights.ts. Nothing here reads the dice seed: the model sees only the board.
 
-import { LAYOUT, TOKENS, absIndex, type Arms } from '../engine/board';
-import { isBlocked, isOut, isShielded, layoutOf, sameTeam, type GameState, type PlayerState } from '../engine/game';
+import { type Arms, absIndex, LAYOUT, TOKENS } from '../engine/board';
+import { type GameState, isBlocked, isOut, isShielded, layoutOf, type PlayerState, sameTeam } from '../engine/game';
 import { MODEL } from './weights';
 
 /** Where each group of weights starts, for one board size. */
@@ -42,8 +42,17 @@ function shapeFor(arms: Arms): Shape {
   const threat = 2 * squares;
   const attack = threat + (L.lastTrack >> 2) + 1;
   return {
-    squares, counted: 0, spare: squares, threat, attack, toMove: attack + 1, homeCount: attack + 2,
-    shields: attack + 3 + TOKENS, safe: attack + 4 + TOKENS, blocked: attack + 5 + TOKENS, size: attack + 6 + TOKENS,
+    squares,
+    counted: 0,
+    spare: squares,
+    threat,
+    attack,
+    toMove: attack + 1,
+    homeCount: attack + 2,
+    shields: attack + 3 + TOKENS,
+    safe: attack + 4 + TOKENS,
+    blocked: attack + 5 + TOKENS,
+    size: attack + 6 + TOKENS,
   };
 }
 
@@ -132,8 +141,7 @@ export function sidesOf(s: GameState): number[][] {
 }
 
 /** Which trained model fits this game: one per mode, board size and team setting. */
-export const modelKey = (s: GameState): string =>
-  s.mode + (s.arms === 6 ? ':six' : '') + (s.rules.teams ? ':teams' : '');
+export const modelKey = (s: GameState): string => s.mode + (s.arms === 6 ? ':six' : '') + (s.rules.teams ? ':teams' : '');
 
 const scratch: number[] = [];
 

@@ -51,8 +51,7 @@ export type JoinReply =
    * long it still waits before starting with whoever is there. `first` says
    * the player is the one it was opened for.
    */
-  | { ok: true; lobby: string; seats: number; waitMs: number; first: boolean }
-  | { ok: false; error: 'version' | 'request' };
+  { ok: true; lobby: string; seats: number; waitMs: number; first: boolean } | { ok: false; error: 'version' | 'request' };
 
 /** Sent when a player gives up waiting. Best effort: a lobby whose players just vanish runs out by itself. */
 export interface LeaveRequest {

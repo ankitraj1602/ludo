@@ -13,7 +13,7 @@
 import { isFormat, isId, newId } from '../../src/matchmaking/protocol';
 import { CLOSE, CODE_LENGTH, cleanCode } from '../../src/table/protocol';
 import type { Setup } from '../../src/table/table';
-import { PASS_HEADER, matchmaker, type Env, type Pass } from './shared';
+import { type Env, matchmaker, PASS_HEADER, type Pass } from './shared';
 
 // The two kinds of Durable Object. A Worker's main file may export these and its handlers, and nothing else.
 export { Matchmaker } from './matchmaker';
@@ -48,7 +48,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const [where, which, extra] = new URL(request.url).pathname.split('/').filter(Boolean);
     if (!where) return new Response('Ludo Nova game server\n');
-    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('This address is for the game.\n', { status: 426 });
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
+      return new Response('This address is for the game.\n', { status: 426 });
     if (extra !== undefined) return refuse('gone');
 
     if (where === 'play' && isFormat(which)) {

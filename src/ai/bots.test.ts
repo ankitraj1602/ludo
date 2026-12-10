@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT } from '../engine/board';
+import { act, applyRoll, canTeam, createGame, currentPlayer, type GameState, MODES, type ModeId, playerAt, seatsFor } from '../engine/game';
 import {
-  MODES, act, applyRoll, canTeam, createGame, currentPlayer, playerAt, seatsFor, type GameState, type ModeId,
-} from '../engine/game';
-import {
-  Bot, LEVEL_IDS, SCHEMES, TELLS, characterOf, chooseMove, choosePlan, decide, pickMove, planned, threat, type Character, type Level,
+  Bot,
+  type Character,
+  characterOf,
+  chooseMove,
+  choosePlan,
+  decide,
+  LEVEL_IDS,
+  type Level,
+  pickMove,
+  planned,
+  SCHEMES,
+  TELLS,
+  threat,
 } from './bots';
-import { BOT_IDS, CAST, type BotId } from './cast';
-import { SHAPE, hasModel, modelKey, winChances } from './features';
+import { BOT_IDS, type BotId, CAST } from './cast';
+import { hasModel, modelKey, SHAPE, winChances } from './features';
 import { MODEL } from './weights';
 
 function seeded(seed: number): () => number {
@@ -302,8 +312,9 @@ describe('game plans', () => {
 });
 
 describe('win-chance model', () => {
-  const tables = modes.flatMap((mode) => [2, 3, 4, 5, 6].flatMap((players) =>
-    (canTeam(players) ? [false, true] : [false]).map((teams) => ({ mode, players, teams }))));
+  const tables = modes.flatMap((mode) =>
+    [2, 3, 4, 5, 6].flatMap((players) => (canTeam(players) ? [false, true] : [false]).map((teams) => ({ mode, players, teams }))),
+  );
 
   it('has a trained model of the right size for every kind of game', () => {
     for (const { mode, players, teams } of tables) {

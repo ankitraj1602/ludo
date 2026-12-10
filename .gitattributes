@@ -1,0 +1,8 @@
+# The same line endings on every computer, whatever its git is set to. The formatter expects them.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.jar binary
+*.keystore binary

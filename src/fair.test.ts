@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { act, createGame, drawsSince, type Action, type GameState } from './engine/game';
-import { maskState, newFairSecret, verifyGame, type Setup } from './fair';
+import { type Action, act, createGame, drawsSince, type GameState } from './engine/game';
+import { maskState, newFairSecret, type Setup, verifyGame } from './fair';
 
 /**
  * Plays a game to the end, with seat 1 walking out part of the way through. Returns what the host would reveal,
@@ -12,9 +12,11 @@ function record(setup: Setup, seed: number, leaveAt: number): { log: Action[]; f
   const states: GameState[] = [s];
   for (let step = 0; s.phase !== 'over'; step++) {
     const action: Action =
-      step === leaveAt ? { type: 'leave', seat: 1 }
-      : s.phase === 'roll' ? { type: 'roll' }
-      : { type: 'move', token: s.legal[step % s.legal.length] };
+      step === leaveAt
+        ? { type: 'leave', seat: 1 }
+        : s.phase === 'roll'
+          ? { type: 'roll' }
+          : { type: 'move', token: s.legal[step % s.legal.length] };
     log.push(action);
     s = act(s, action).state;
     states.push(s);

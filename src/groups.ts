@@ -15,7 +15,7 @@ import { MAX_PLAYERS } from './engine/game';
 import { isId } from './matchmaking/protocol';
 import { playerId } from './player';
 import { load, save } from './storage';
-import { cleanName, cleanSettings, type Cell, type GroupWire, type Member } from './table/protocol';
+import { type Cell, cleanName, cleanSettings, type GroupWire, type Member } from './table/protocol';
 
 export type { GroupWire, Member };
 
@@ -88,7 +88,10 @@ export function groups(): Group[] {
 export const findGroup = (id: string): Group | null => groups().find((g) => g.id === id) ?? null;
 
 export function removeGroup(id: string): void {
-  save(KEY, groups().filter((g) => g.id !== id));
+  save(
+    KEY,
+    groups().filter((g) => g.id !== id),
+  );
 }
 
 /**

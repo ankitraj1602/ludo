@@ -6,7 +6,7 @@
 // the same table (see App.recover), and the server gives the player their seat
 // back.
 
-import { CLOSE, PING, PONG, PROTOCOL, type ClientMsg, type ServerMsg } from '../table/protocol';
+import { CLOSE, type ClientMsg, PING, PONG, PROTOCOL, type ServerMsg } from '../table/protocol';
 
 const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.replace(/\/+$/, '');
 

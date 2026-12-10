@@ -26,7 +26,7 @@
 // parsed request body and a Store; a server is a few lines around it (see
 // server/src/matchmaker.ts).
 
-import { FORMATS, PROTOCOL, isFormat, isId, newId, type FormatId, type JoinReply, type JoinRequest, type LeaveRequest } from './protocol';
+import { FORMATS, type FormatId, isFormat, isId, type JoinReply, type JoinRequest, type LeaveRequest, newId, PROTOCOL } from './protocol';
 import type { Lobby, Queue, Store } from './store';
 
 export interface Tuning {
@@ -61,8 +61,13 @@ export function waitFor(gapMs: number, seats: number, t: Tuning): number {
 const isOpen = (lobby: Lobby | null, now: number, t: Tuning): lobby is Lobby =>
   !!lobby && lobby.members.length < lobby.seats && now < lobby.closes - t.lastCallMs;
 
-const replyFor = (lobby: Lobby, peer: string, now: number): JoinReply =>
-  ({ ok: true, lobby: lobby.id, seats: lobby.seats, waitMs: Math.max(0, lobby.closes - now), first: lobby.members[0] === peer });
+const replyFor = (lobby: Lobby, peer: string, now: number): JoinReply => ({
+  ok: true,
+  lobby: lobby.id,
+  seats: lobby.seats,
+  waitMs: Math.max(0, lobby.closes - now),
+  first: lobby.members[0] === peer,
+});
 
 /** What a join does to a format's queue. Pure: the same queue, request and time always give the same result. */
 export function join(queue: Queue | null, req: JoinRequest, now: number, t: Tuning, lobbyId: string): { next: Queue; result: JoinReply } {

@@ -104,18 +104,32 @@ function build(arms: Arms): Layout {
     const angle = angleOf(seat);
     const centre = polar(angle + step / 2, yardDistance);
     yard.push(centre);
-    pads.push([[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => turned(centre, angle, { x: a * pad, z: b * pad })));
+    pads.push(
+      [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ].map(([a, b]) => turned(centre, angle, { x: a * pad, z: b * pad })),
+    );
     finish.push([0, 1, 2, 3].map((i) => turned({ x: 0, z: 0 }, angle, { x: inner - 0.42, z: -0.75 + 0.5 * i })));
-    wedge.push([
-      turned({ x: 0, z: 0 }, angle, { x: inner, z: -1.5 }),
-      { x: 0, z: 0 },
-      turned({ x: 0, z: 0 }, angle, { x: inner, z: 1.5 }),
-    ]);
+    wedge.push([turned({ x: 0, z: 0 }, angle, { x: inner, z: -1.5 }), { x: 0, z: 0 }, turned({ x: 0, z: 0 }, angle, { x: inner, z: 1.5 })]);
   }
 
   return {
-    arms, trackLen, lastTrack, home: lastTrack + COLUMN_SQUARES + 1, safe, track, column, yard, pads, finish, wedge,
-    inner, extent: arms === 4 ? 8.5 : 10.2,
+    arms,
+    trackLen,
+    lastTrack,
+    home: lastTrack + COLUMN_SQUARES + 1,
+    safe,
+    track,
+    column,
+    yard,
+    pads,
+    finish,
+    wedge,
+    inner,
+    extent: arms === 4 ? 8.5 : 10.2,
   };
 }
 

@@ -11,7 +11,7 @@
 // many, who is turned away by the table and asks again.
 
 import { DurableObject } from 'cloudflare:workers';
-import { PROTOCOL, type FormatId, type JoinReply } from '../../src/matchmaking/protocol';
+import { type FormatId, type JoinReply, PROTOCOL } from '../../src/matchmaking/protocol';
 import { Matchmaker as Service } from '../../src/matchmaking/service';
 import type { Queue, Store } from '../../src/matchmaking/store';
 import type { Env } from './shared';
@@ -23,9 +23,9 @@ export class Matchmaker extends DurableObject<Env> {
 
   private store: Store = {
     update: async (key, change) => {
-      const queues = this.queues ??= new Map(
-        [...await this.ctx.storage.list<Queue>({ prefix: PREFIX })].map(([name, queue]) => [name.slice(PREFIX.length), queue]),
-      );
+      const queues = (this.queues ??= new Map(
+        [...(await this.ctx.storage.list<Queue>({ prefix: PREFIX }))].map(([name, queue]) => [name.slice(PREFIX.length), queue]),
+      ));
       const before = queues.get(key);
       const { next, result } = change(before ?? null);
       if (next) {

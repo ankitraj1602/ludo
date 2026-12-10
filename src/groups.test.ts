@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MAX_GROUPS, findGroup, gamesOf, groups, keepGroup, parseGroup, removeGroup, standings, type GroupWire } from './groups';
+import { findGroup, type GroupWire, gamesOf, groups, keepGroup, MAX_GROUPS, parseGroup, removeGroup, standings } from './groups';
 import { identify, playerId, playerKey } from './player';
 import { EMPTY, finished, noteFinish, noteStart, setTally, started, tallyOf } from './stats';
 
@@ -41,7 +41,11 @@ describe('the player', () => {
 describe('group scoreboard', () => {
   it('puts the player with the most wins first, and of those level on wins the one with fewer games', () => {
     const g = { ...group(), score: { [ME]: [3, 1], [B]: [2, 1], [C]: [3, 2] } as GroupWire['score'] };
-    expect(standings(g).map((s) => [s.pid, s.games, s.wins])).toEqual([[C, 3, 2], [B, 2, 1], [ME, 3, 1]]);
+    expect(standings(g).map((s) => [s.pid, s.games, s.wins])).toEqual([
+      [C, 3, 2],
+      [B, 2, 1],
+      [ME, 3, 1],
+    ]);
     expect(gamesOf(g)).toBe(3);
   });
 
@@ -59,9 +63,17 @@ describe('a group from the server', () => {
 
   it('is refused when its shape is wrong', () => {
     const g = group();
-    for (const bad of [null, 'group', {}, { ...g, id: '../x' }, { ...g, members: [] }, { ...g, members: [g.members[0]] },
-      { ...g, members: [g.members[0], g.members[0]] }, { ...g, members: [...g.members, { pid: 7, name: 'x' }] },
-      { ...g, members: Array.from({ length: 7 }, (_, i) => ({ pid: `player${i}0000000000`, name: 'x' })) }]) {
+    for (const bad of [
+      null,
+      'group',
+      {},
+      { ...g, id: '../x' },
+      { ...g, members: [] },
+      { ...g, members: [g.members[0]] },
+      { ...g, members: [g.members[0], g.members[0]] },
+      { ...g, members: [...g.members, { pid: 7, name: 'x' }] },
+      { ...g, members: Array.from({ length: 7 }, (_, i) => ({ pid: `player${i}0000000000`, name: 'x' })) },
+    ]) {
       expect(parseGroup(bad)).toBeNull();
     }
   });
@@ -69,7 +81,10 @@ describe('a group from the server', () => {
   it('has its names, settings and scores cleaned', () => {
     const parsed = parseGroup({
       id: 'group0000000001',
-      members: [{ pid: ME, name: '  A very long name indeed  ' }, { pid: B, name: '' }],
+      members: [
+        { pid: ME, name: '  A very long name indeed  ' },
+        { pid: B, name: '' },
+      ],
       table: { mode: 'chess', count: 1, teams: true, level: 'god' },
       score: { [ME]: [3, 9], [B]: [-1, 2], [D]: [5, 5], extra: 'x' },
     })!;
@@ -91,7 +106,7 @@ describe('groups on the phone', () => {
     expect(groups().map((g) => g.id)).toEqual(['group0000000001']);
   });
 
-  it('takes the scores the group\'s own room sends, and keeps its own until then', () => {
+  it("takes the scores the group's own room sends, and keeps its own until then", () => {
     keepGroup({ ...group(), score: { [ME]: [4, 2] } });
     // A game starting in a room with a number does not know the scores yet.
     const kept = keepGroup({ ...group(), members: group().members.map((m) => ({ ...m, name: `${m.name}!` })) }, false);
@@ -116,7 +131,7 @@ describe('groups on the phone', () => {
   });
 });
 
-describe('the player\'s own record', () => {
+describe("the player's own record", () => {
   it('counts a game from its start and a win at its end', () => {
     let t = started(EMPTY);
     expect(t).toMatchObject({ games: 1, wins: 0, open: true });
@@ -152,7 +167,7 @@ describe('the player\'s own record', () => {
     expect(tallyOf('table')).toEqual(EMPTY);
   });
 
-  it('takes the server\'s count for a game with strangers when it arrives', () => {
+  it("takes the server's count for a game with strangers when it arrives", () => {
     noteStart('duel');
     setTally('duel', { games: 9, wins: 4, streak: 2, best: 3 });
     expect(tallyOf('duel')).toEqual({ games: 9, wins: 4, streak: 2, best: 3, open: false });

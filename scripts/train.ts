@@ -15,9 +15,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { characterOf, pickMove, searchMove } from '../src/ai/bots';
 import { BOT_IDS } from '../src/ai/cast';
-import { SHAPE, encode, sidesOf, winChances, type Shape } from '../src/ai/features';
-import { LAYOUT, type Arms } from '../src/engine/board';
-import { MODES, act, createGame, seatsFor, type GameState, type ModeId } from '../src/engine/game';
+import { encode, SHAPE, type Shape, sidesOf, winChances } from '../src/ai/features';
+import { type Arms, LAYOUT } from '../src/engine/board';
+import { act, createGame, type GameState, MODES, type ModeId, seatsFor } from '../src/engine/game';
 import { seeded } from './arena';
 import { sparMove, yardstickMove } from './sparring';
 
@@ -91,12 +91,21 @@ class Dataset {
 }
 
 function selfPlay(
-  mode: ModeId, teams: boolean, players: number, seed: number, weights: number[] | null, data: Dataset, sampleRate: number,
+  mode: ModeId,
+  teams: boolean,
+  players: number,
+  seed: number,
+  weights: number[] | null,
+  data: Dataset,
+  sampleRate: number,
 ): void {
   const rand = seeded(seed);
   const pool: Policy[] = [
-    (s, r) => sparMove(s, 'hunter', r), (s, r) => sparMove(s, 'guard', r), (s, r) => sparMove(s, 'racer', r),
-    (s) => yardstickMove(s), (s) => yardstickMove(s),
+    (s, r) => sparMove(s, 'hunter', r),
+    (s, r) => sparMove(s, 'guard', r),
+    (s, r) => sparMove(s, 'racer', r),
+    (s) => yardstickMove(s),
+    (s) => yardstickMove(s),
   ];
   if (weights) {
     const estimate = (s: GameState) => winChances(s, weights);
@@ -150,7 +159,10 @@ function fit(data: Dataset, from: number, to: number, start: Float64Array, rand:
     // the per-square values makes the bot think a step forward is a step back.
     for (const table of [shape.counted, shape.spare]) {
       // Two stretches: the shared track, then the home column.
-      for (const [lo, hi] of [[1, L.lastTrack + 1], [L.lastTrack + 2, L.home]]) {
+      for (const [lo, hi] of [
+        [1, L.lastTrack + 1],
+        [L.lastTrack + 2, L.home],
+      ]) {
         for (let i = table + lo + 1; i < table + hi; i++) {
           const bend = 2 * w[i] - w[i - 1] - w[i + 1];
           grad[i] += SMOOTH * 4 * bend * batch;
@@ -172,7 +184,10 @@ function fit(data: Dataset, from: number, to: number, start: Float64Array, rand:
 
 function measure(data: Dataset, from: number, to: number, w: Float64Array) {
   const p: number[] = [];
-  let loss = 0, chance = 0, hit = 0, n = 0;
+  let loss = 0,
+    chance = 0,
+    hit = 0,
+    n = 0;
   for (let sample = from; sample < to; sample++) {
     const win = data.winner[sample];
     if (win < 0) continue;
@@ -201,8 +216,20 @@ function kindOf(key: string): Kind {
 
 /** Player counts to train on and how many games of each. Six-arm games are far longer, so fewer are needed. */
 function planFor({ arms, teams }: Kind): [number, number][] {
-  if (arms === 4) return teams ? [[4, 6000]] : [[2, 6000], [3, 3000], [4, 6000]];
-  return teams ? [[6, 1500]] : [[5, 1200], [6, 1500]];
+  if (arms === 4)
+    return teams
+      ? [[4, 6000]]
+      : [
+          [2, 6000],
+          [3, 3000],
+          [4, 6000],
+        ];
+  return teams
+    ? [[6, 1500]]
+    : [
+        [5, 1200],
+        [6, 1500],
+      ];
 }
 
 function train(key: string, scale: number): number[] {
@@ -229,8 +256,8 @@ function train(key: string, scale: number): number[] {
     const r = measure(data, cut, data.size, weights);
     console.log(
       `${key.padEnd(18)} gen ${gen}: ${data.size} positions, ` +
-      `held-out loss ${r.loss.toFixed(3)} (guessing = ${r.chance.toFixed(3)}), picks winner ${(r.accuracy * 100).toFixed(1)}%` +
-      `  [${((performance.now() - t0) / 1000).toFixed(0)}s]`,
+        `held-out loss ${r.loss.toFixed(3)} (guessing = ${r.chance.toFixed(3)}), picks winner ${(r.accuracy * 100).toFixed(1)}%` +
+        `  [${((performance.now() - t0) / 1000).toFixed(0)}s]`,
     );
   }
   return Array.from(weights, (x) => Math.round(x * 1e4) / 1e4);

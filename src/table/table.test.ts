@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { currentPlayer, isOut, type Action, type GameState } from '../engine/game';
+import { type Action, currentPlayer, type GameState, isOut } from '../engine/game';
 import { verifyGame } from '../fair';
-import { PID_LENGTH, PROTOCOL, pidText, type ClientMsg, type ServerMsg, type StartMsg } from './protocol';
-import { TIMING, Table, groupId, recordGame, upsertGroup, type Deps, type Effect, type Output, type Setup, type Snapshot } from './table';
+import { type ClientMsg, PID_LENGTH, PROTOCOL, pidText, type ServerMsg, type StartMsg } from './protocol';
+import { type Deps, type Effect, groupId, type Output, recordGame, type Setup, type Snapshot, Table, TIMING, upsertGroup } from './table';
 
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex');
 const key = (n: number): string => hash(`key ${n}`);
@@ -37,7 +37,11 @@ class Room {
   effects: Effect[] = [];
   views = new Map<string, View>();
 
-  constructor(private setup: Setup, private d = deps(), private timing = TIMING) {
+  constructor(
+    private setup: Setup,
+    private d = deps(),
+    private timing = TIMING,
+  ) {
     this.table = new Table(d, null, timing);
     this.table.setup(setup);
   }
@@ -129,7 +133,14 @@ describe('a room with a number', () => {
     const room = new Room({ kind: 'room', code: '123456' });
     room.hello('a', 1, 'Asha');
     room.hello('b', 2, 'Ravi');
-    expect(room.last('a', 'lobby')!.lobby).toMatchObject({ kind: 'room', at: 'room/123456', code: '123456', names: ['Asha', 'Ravi'], you: 0, owner: true });
+    expect(room.last('a', 'lobby')!.lobby).toMatchObject({
+      kind: 'room',
+      at: 'room/123456',
+      code: '123456',
+      names: ['Asha', 'Ravi'],
+      you: 0,
+      owner: true,
+    });
     expect(room.last('b', 'lobby')!.lobby).toMatchObject({ you: 1, owner: false });
 
     // Only the one who made the room chooses the game and starts it.
@@ -426,7 +437,12 @@ describe('a table of strangers', () => {
 
   it('plays one missed turn for a player and puts them out at the second in a row', () => {
     const room = strangers('table');
-    for (const [conn, n] of [['a', 1], ['b', 2], ['c', 3]] as const) room.hello(conn, n);
+    for (const [conn, n] of [
+      ['a', 1],
+      ['b', 2],
+      ['c', 3],
+    ] as const)
+      room.hello(conn, n);
     room.now += 10_000;
     room.say('a', { t: 'tick' });
     // Seat 0 lets the clock run out twice.
@@ -507,10 +523,19 @@ describe('a table of strangers', () => {
 });
 
 describe('the room of a saved group', () => {
-  const members = [{ pid: pid(1), name: 'Asha' }, { pid: pid(2), name: 'Ravi' }, { pid: pid(3), name: 'Mina' }];
+  const members = [
+    { pid: pid(1), name: 'Asha' },
+    { pid: pid(2), name: 'Ravi' },
+    { pid: pid(3), name: 'Mina' },
+  ];
   const saved = () => ({
-    id: groupId(hash, members.map((m) => m.pid)), members: members.map((m) => ({ ...m })),
-    table: { mode: 'rush' as const, count: 4, teams: false, level: 'easy' as const }, score: { [pid(1)]: [3, 2] as [number, number] },
+    id: groupId(
+      hash,
+      members.map((m) => m.pid),
+    ),
+    members: members.map((m) => ({ ...m })),
+    table: { mode: 'rush' as const, count: 4, teams: false, level: 'easy' as const },
+    score: { [pid(1)]: [3, 2] as [number, number] },
   });
 
   it('lets in its members and nobody else', () => {
@@ -539,7 +564,7 @@ describe('the room of a saved group', () => {
     expect(score[pid(1)][0]).toBe(4);
     expect(score[pid(2)][0]).toBe(1);
     expect(score[pid(3)]).toBeUndefined();
-    expect((score[pid(1)][1] - 2) + score[pid(2)][1]).toBeLessThanOrEqual(1);
+    expect(score[pid(1)][1] - 2 + score[pid(2)][1]).toBeLessThanOrEqual(1);
     const kept = room.effect('groupSave').at(-1)!.group;
     expect(kept.score).toEqual(score);
     // A member is known by the name they last came in with.
@@ -555,7 +580,15 @@ describe('the room of a saved group', () => {
 });
 
 describe('a group record', () => {
-  const group = { id: 'g', members: [{ pid: 'a', name: 'A' }, { pid: 'b', name: 'B' }], table: { mode: 'classic' as const, count: 2, teams: false, level: 'pro' as const }, score: {} };
+  const group = {
+    id: 'g',
+    members: [
+      { pid: 'a', name: 'A' },
+      { pid: 'b', name: 'B' },
+    ],
+    table: { mode: 'classic' as const, count: 2, teams: false, level: 'pro' as const },
+    score: {},
+  };
 
   it('counts a game for everyone who played and a win for those who won', () => {
     const once = recordGame(group, ['a', 'b'], ['b']);
@@ -566,7 +599,14 @@ describe('a group record', () => {
 
   it('keeps its scores when its people come back under other names', () => {
     const known = recordGame(group, ['a', 'b'], ['a']);
-    const next = upsertGroup(known, { ...group, members: [{ pid: 'a', name: 'Asha' }, { pid: 'b', name: 'B' }], score: {} });
+    const next = upsertGroup(known, {
+      ...group,
+      members: [
+        { pid: 'a', name: 'Asha' },
+        { pid: 'b', name: 'B' },
+      ],
+      score: {},
+    });
     expect(next.members[0].name).toBe('Asha');
     expect(next.score).toEqual(known.score);
   });

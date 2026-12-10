@@ -6,7 +6,7 @@
 
 import { sha256Hex } from './fair';
 import { store } from './storage';
-import { PID_LENGTH, isKey, pidText } from './table/protocol';
+import { isKey, PID_LENGTH, pidText } from './table/protocol';
 
 let id = '';
 

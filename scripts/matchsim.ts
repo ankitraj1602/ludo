@@ -15,7 +15,7 @@
 //
 // Options: --abandon 0.05 (share of players who vanish while waiting)  --seed 1
 
-import { FORMATS, PROTOCOL, type FormatId } from '../src/matchmaking/protocol';
+import { FORMATS, type FormatId, PROTOCOL } from '../src/matchmaking/protocol';
 import { Matchmaker, TUNING, type Tuning } from '../src/matchmaking/service';
 import { MemoryStore } from '../src/matchmaking/store';
 import { seeded } from './arena';
@@ -45,7 +45,12 @@ async function simulate(format: FormatId, perMinute: number, players: number, ab
   const store = new MemoryStore();
   const clock = { now: 0 };
   let ids = 0;
-  const service = new Matchmaker(store, () => clock.now, tuning, () => `lobby${String(++ids).padStart(10, '0')}`);
+  const service = new Matchmaker(
+    store,
+    () => clock.now,
+    tuning,
+    () => `lobby${String(++ids).padStart(10, '0')}`,
+  );
   const tables = new Map<string, Table>();
   const people: Player[] = [];
   const events: Event[] = [];
@@ -60,7 +65,7 @@ async function simulate(format: FormatId, perMinute: number, players: number, ab
     const reply = await service.join({ v: PROTOCOL, format, peer: `player${String(n).padStart(10, '0')}`, ...(dead ? { dead } : {}) });
     if (!reply.ok) throw new Error(reply.error);
     let table = tables.get(reply.lobby);
-    if (!table) tables.set(reply.lobby, table = { startsAt: clock.now + reply.waitMs, started: false, people: 0, seats: reply.seats });
+    if (!table) tables.set(reply.lobby, (table = { startsAt: clock.now + reply.waitMs, started: false, people: 0, seats: reply.seats }));
     const at = table;
     const connected = clock.now + between(CONNECT_MS);
     later(connected, async () => {
@@ -136,10 +141,14 @@ async function main(): Promise<void> {
   const players = Number(value('players', '20000'));
   const abandon = Number(value('abandon', '0.05'));
   const tuning: Tuning = {
-    ...TUNING, minWaitMs: Number(value('min', String(TUNING.minWaitMs))), maxWaitMs: Number(value('max', String(TUNING.maxWaitMs))),
+    ...TUNING,
+    minWaitMs: Number(value('min', String(TUNING.minWaitMs))),
+    maxWaitMs: Number(value('max', String(TUNING.maxWaitMs))),
     patience: Number(value('patience', String(TUNING.patience))),
   };
-  console.log(`players=${players} per rate  abandon=${abandon}  wait ${tuning.minWaitMs / 1000}-${tuning.maxWaitMs / 1000}s  patience=${tuning.patience}`);
+  console.log(
+    `players=${players} per rate  abandon=${abandon}  wait ${tuning.minWaitMs / 1000}-${tuning.maxWaitMs / 1000}s  patience=${tuning.patience}`,
+  );
   for (const format of formats) {
     if (!FORMATS[format]) throw new Error(`unknown format "${format}"; choose from ${Object.keys(FORMATS).join(', ')}`);
     console.log('');
@@ -149,8 +158,8 @@ async function main(): Promise<void> {
       const r = await simulate(format, rate, players, abandon, tuning, Number(value('seed', '1')));
       console.log(
         `  ${String(rate).padStart(12)}   ${r.wait.toFixed(1).padStart(6)}s / ${r.slow.toFixed(1).padStart(5)}s      ` +
-        `${r.people.toFixed(2)} of ${r.seats}         ${(r.full * 100).toFixed(0).padStart(3)}%          ${(r.company * 100).toFixed(0).padStart(3)}%` +
-        `        ${r.requests.toFixed(2)}       ${r.updates.toFixed(2)}${r.lost > 0.001 ? `   (${(r.lost * 100).toFixed(1)}% gave up)` : ''}`,
+          `${r.people.toFixed(2)} of ${r.seats}         ${(r.full * 100).toFixed(0).padStart(3)}%          ${(r.company * 100).toFixed(0).padStart(3)}%` +
+          `        ${r.requests.toFixed(2)}       ${r.updates.toFixed(2)}${r.lost > 0.001 ? `   (${(r.lost * 100).toFixed(1)}% gave up)` : ''}`,
       );
     }
   }

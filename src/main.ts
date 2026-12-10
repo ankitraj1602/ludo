@@ -1,8 +1,8 @@
 import './ui/styles.css';
-import { App } from './ui/app';
-import { BoardView } from './view/scene';
 
 import { identify } from './player';
+import { App } from './ui/app';
+import { BoardView } from './view/scene';
 
 const view = new BoardView(document.getElementById('stage') as HTMLCanvasElement);
 // Who the player is has to be known before the first screen, which lists their groups.

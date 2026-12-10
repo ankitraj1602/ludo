@@ -23,8 +23,8 @@
 // Bots only ever see what a human player sees: the board and the die that was
 // rolled. They never read the dice seed, and they never change the dice.
 
-import { TOKENS, absIndex } from '../engine/board';
-import { act, applyRoll, layoutOf, sameTeam, type GameEvent, type GameState } from '../engine/game';
+import { absIndex, TOKENS } from '../engine/board';
+import { act, applyRoll, type GameEvent, type GameState, layoutOf, sameTeam } from '../engine/game';
 import type { BotId } from './cast';
 import { threat, winChances } from './features';
 import { CHARACTER } from './tuned';
@@ -103,7 +103,15 @@ export interface Character {
 
 /** The balanced evaluation that every character is a variation of. */
 export const BALANCED: EvalParams = {
-  base: 12, step: 1, column: 12, home: 15, safe: 3, riskBase: 10, riskStep: 0.8, rival: 0.6, spare: 1,
+  base: 12,
+  step: 1,
+  column: 12,
+  home: 15,
+  safe: 3,
+  riskBase: 10,
+  riskStep: 0.8,
+  rival: 0.6,
+  spare: 1,
 };
 
 /** Worth of one player's tokens. */
@@ -265,7 +273,10 @@ export function planned(P: EvalParams, plan: Plan, commit: number): EvalParams {
     // Danger and safe squares count for more, opponents for a little less.
     const wary = 1 + 0.8 * commit;
     return {
-      ...P, riskBase: P.riskBase * wary, riskStep: P.riskStep * wary, safe: P.safe * (1 + commit),
+      ...P,
+      riskBase: P.riskBase * wary,
+      riskStep: P.riskStep * wary,
+      safe: P.safe * (1 + commit),
       rival: P.rival * Math.max(0, 1 - 0.25 * commit),
     };
   }
@@ -368,13 +379,18 @@ export interface Choice {
 
 /** Choose a token for the player on turn, and say how close the choice was. The state must be in the 'move' phase. */
 export function decide(
-  s: GameState, c: Character, rand: () => number = Math.random, mind: Mind = {},
+  s: GameState,
+  c: Character,
+  rand: () => number = Math.random,
+  mind: Mind = {},
   estimate: (s: GameState) => number[] = winChances,
 ): Choice {
   if (s.legal.length <= 1) return { token: s.legal[0], doubt: 0 };
   const lead = leads(s, estimate(s));
   const values = boardValues(planned(c.eval, mind.plan ?? 'steady', c.commit), {
-    focusOn: { me: s.turn, weight: rivalWeights(s, lead, c, mind.grudges) }, insight: c.insight, estimate,
+    focusOn: { me: s.turn, weight: rivalWeights(s, lead, c, mind.grudges) },
+    insight: c.insight,
+    estimate,
   });
   // Comfortably ahead, a bot relaxes and its choices spread out; behind, it bears down.
   const focus = c.focus * Math.exp(clamp(-c.nerve * lead[s.turn], -MAX_SLACK, MAX_SLACK));
@@ -384,7 +400,10 @@ export function decide(
 
 /** Pick a token for the player on turn. The state must be in the 'move' phase. */
 export function pickMove(
-  s: GameState, c: Character, rand: () => number = Math.random, mind: Mind = {},
+  s: GameState,
+  c: Character,
+  rand: () => number = Math.random,
+  mind: Mind = {},
   estimate: (s: GameState) => number[] = winChances,
 ): number {
   return decide(s, c, rand, mind, estimate).token;
@@ -421,7 +440,12 @@ export class Bot {
   private planMoves = 0;
   private shown: string | undefined;
 
-  constructor(readonly character: Character, readonly seat: number, private rand: () => number = Math.random, memory?: BotMemory) {
+  constructor(
+    readonly character: Character,
+    readonly seat: number,
+    private rand: () => number = Math.random,
+    memory?: BotMemory,
+  ) {
     if (!memory) return;
     this.grudges = new Map(memory.grudges);
     this.plan = memory.plan;
@@ -431,7 +455,9 @@ export class Bot {
   /** What the bot remembers, for a server that cannot keep the bot itself between moves. */
   memory(): BotMemory {
     // A grudge this faint no longer changes a move.
-    const grudges = [...this.grudges].filter(([, heat]) => heat > 0.01).map(([seat, heat]): [number, number] => [seat, Math.round(heat * 1000) / 1000]);
+    const grudges = [...this.grudges]
+      .filter(([, heat]) => heat > 0.01)
+      .map(([seat, heat]): [number, number] => [seat, Math.round(heat * 1000) / 1000]);
     return { grudges, plan: this.plan, planMoves: this.planMoves };
   }
 

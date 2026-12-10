@@ -2,9 +2,9 @@
 // phone itself and a game played on the game server: the only difference is
 // who applies actions to the state, this phone or the server.
 
-import { Bot, characterOf, type Choice, type Level } from './ai/bots';
-import { CAST, type BotId } from './ai/cast';
-import { act, currentPlayer, type Action, type GameEvent, type GameState, type Result } from './engine/game';
+import { Bot, type Choice, characterOf, type Level } from './ai/bots';
+import { type BotId, CAST } from './ai/cast';
+import { type Action, act, currentPlayer, type GameEvent, type GameState, type Result } from './engine/game';
 import type { ClientMsg, Link, ServerMsg } from './table/protocol';
 import type { Hud } from './ui/hud';
 import type { BoardView } from './view/scene';
@@ -70,7 +70,11 @@ export class Session {
   /** The bots this device plays for, by seat. Each remembers the game so far. */
   private bots = new Map<number, Bot>();
 
-  constructor(private view: BoardView, private hud: Hud, private o: SessionOptions) {
+  constructor(
+    private view: BoardView,
+    private hud: Hud,
+    private o: SessionOptions,
+  ) {
     this.state = o.state;
     this.rolls = o.rolls ?? {};
     view.startGame(o.state, o.viewSeat);
@@ -140,7 +144,10 @@ export class Session {
   private dueIn(ms: number): void {
     clearTimeout(this.dueTimer);
     if (this.held) return;
-    const place = Math.max(0, this.seats.findIndex((s) => s.seat === this.o.viewSeat));
+    const place = Math.max(
+      0,
+      this.seats.findIndex((s) => s.seat === this.o.viewSeat),
+    );
     this.dueTimer = window.setTimeout(() => this.o.link?.send({ t: 'tick' }), ms + TICK_MARGIN_MS + place * TICK_STAGGER_MS);
   }
 
@@ -218,11 +225,12 @@ export class Session {
     else if (e.type === 'leave') {
       this.hud.setLeft(e.seat);
       this.hud.toast(`🚪 ${name(e.seat)} left the game`);
-    }
-    else if (e.type === 'pass') {
+    } else if (e.type === 'pass') {
       this.hud.toast(
-        e.reason === 'threeSixes' ? `Three sixes! ${name(e.seat)} loses the turn`
-          : e.reason === 'retry' ? 'No six — roll again'
+        e.reason === 'threeSixes'
+          ? `Three sixes! ${name(e.seat)} loses the turn`
+          : e.reason === 'retry'
+            ? 'No six — roll again'
             : 'No move available',
       );
     } else if (e.type === 'capture') this.hud.toast(`${name(e.by)} captured ${name(e.seat)}!`);
@@ -281,7 +289,7 @@ export class Session {
     const info = this.seats.find((x) => x.seat === seat)!;
     // A seated bot keeps its memory, and its plan, for the whole game.
     let bot = this.bots.get(seat);
-    if (!bot) this.bots.set(seat, bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat));
+    if (!bot) this.bots.set(seat, (bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat)));
     const choice = bot.choose(s);
     const tell = bot.tell();
     if (tell) this.emote(seat, tell);

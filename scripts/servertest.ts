@@ -9,9 +9,9 @@
 // the server has put it to sleep.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { currentPlayer, isOut, type Action, type GameState } from '../src/engine/game';
+import { type Action, currentPlayer, type GameState, isOut } from '../src/engine/game';
 import { verifyGame } from '../src/fair';
-import { PID_LENGTH, PING, PONG, PROTOCOL, pidText, type ClientMsg, type ServerMsg, type StartMsg } from '../src/table/protocol';
+import { type ClientMsg, PID_LENGTH, PING, PONG, PROTOCOL, pidText, type ServerMsg, type StartMsg } from '../src/table/protocol';
 import { TIMING } from '../src/table/table';
 
 const SERVER = (process.argv[2] ?? 'ws://localhost:8787').replace(/\/+$/, '');
@@ -33,7 +33,7 @@ class Phone {
   connect(path: string): Promise<this> {
     this.closed = null;
     return new Promise((resolve, reject) => {
-      const ws = this.ws = new WebSocket(`${SERVER}/${path}`);
+      const ws = (this.ws = new WebSocket(`${SERVER}/${path}`));
       ws.onerror = () => reject(new Error(`${this.name} could not connect to ${path}`));
       ws.onclose = (e) => (this.closed = e.code);
       ws.onmessage = (e) => this.take(String(e.data));
@@ -86,7 +86,15 @@ class Phone {
     for (;;) {
       const found = this.inbox.slice(from).find((m) => (kinds as string[]).includes(m.t));
       if (found) return found as Extract<ServerMsg, { t: T }>;
-      if (Date.now() > until) throw new Error(`${this.name} waited ${ms} ms for ${kinds.join(' or ')} and got ${this.inbox.slice(from).map((m) => m.t).join(', ') || 'nothing'}`);
+      if (Date.now() > until)
+        throw new Error(
+          `${this.name} waited ${ms} ms for ${kinds.join(' or ')} and got ${
+            this.inbox
+              .slice(from)
+              .map((m) => m.t)
+              .join(', ') || 'nothing'
+          }`,
+        );
       await sleep(5);
     }
   }
@@ -98,7 +106,14 @@ class Phone {
 
   get onTurn(): boolean {
     const s = this.state;
-    return !!s && !!this.start && this.closed === null && s.phase !== 'over' && currentPlayer(s).seat === this.start.you && !isOut(s, this.start.you);
+    return (
+      !!s &&
+      !!this.start &&
+      this.closed === null &&
+      s.phase !== 'over' &&
+      currentPlayer(s).seat === this.start.you &&
+      !isOut(s, this.start.you)
+    );
   }
 
   /** Replay the game from the seed the server showed at the end, and check it gives the same board. */
@@ -163,7 +178,11 @@ async function main(): Promise<void> {
     const score = (await ravi.have('score')).group;
     await sleep(300);
     const final = ravi.last('score')!.group.score;
-    check('the game is on the group scoreboard', final[asha.pid]?.[0] === 1 && final[ravi.pid]?.[0] === 1, JSON.stringify(Object.values(final)));
+    check(
+      'the game is on the group scoreboard',
+      final[asha.pid]?.[0] === 1 && final[ravi.pid]?.[0] === 1,
+      JSON.stringify(Object.values(final)),
+    );
     check('the heartbeat was answered', asha.pongs === 1);
     check('both are back in the room', asha.inbox.at(-1)?.t !== undefined && asha.closed === null && ravi.closed === null);
 
@@ -175,7 +194,10 @@ async function main(): Promise<void> {
     await sleep(200);
     await asha.connect(`group/${score.id}`);
     const lobby = (await asha.next(['lobby'])).lobby;
-    check('the group has a room of its own that knows the score', lobby.kind === 'group' && lobby.group?.score[asha.pid]?.[0] === 1 && lobby.missing?.join() === 'Ravi');
+    check(
+      'the group has a room of its own that knows the score',
+      lobby.kind === 'group' && lobby.group?.score[asha.pid]?.[0] === 1 && lobby.missing?.join() === 'Ravi',
+    );
     const stranger = await new Phone('Nosy').connect(`group/${score.id}`);
     await stranger.next(['full']);
     check('somebody who is not in the group is turned away', true);
@@ -189,7 +211,11 @@ async function main(): Promise<void> {
     const after = asha.last('score')!.group.score;
     // A computer player may have won the first game; one of these two won the second.
     const wins = (score: typeof after): number => (score[asha.pid]?.[1] ?? 0) + (score[ravi.pid]?.[1] ?? 0);
-    check('the second game is added to the same scoreboard', after[asha.pid][0] === 2 && wins(after) === wins(final) + 1, JSON.stringify(Object.values(after)));
+    check(
+      'the second game is added to the same scoreboard',
+      after[asha.pid][0] === 2 && wins(after) === wins(final) + 1,
+      JSON.stringify(Object.values(after)),
+    );
     asha.drop();
     ravi.drop();
 
@@ -223,7 +249,11 @@ async function main(): Promise<void> {
     check('the game was played to the end', a.state?.phase === 'over');
     check('the dice check out, also on the phone that came back', (await a.diceHold()) && (await b.diceHold()));
     const [ra, rb] = [await a.have('record'), await b.have('record')];
-    check('both records were written', ra.tally.games === 1 && rb.tally.games === 1 && ra.tally.wins + rb.tally.wins === 1, `wins ${ra.tally.wins} and ${rb.tally.wins}`);
+    check(
+      'both records were written',
+      ra.tally.games === 1 && rb.tally.games === 1 && ra.tally.wins + rb.tally.wins === 1,
+      `wins ${ra.tally.wins} and ${rb.tally.wins}`,
+    );
     await sleep(300);
     check('the table closes when the game is over', a.closed === 4000 && b.closed === 4000, `${a.closed} ${b.closed}`);
     await a.connect(first.at);
@@ -238,7 +268,11 @@ async function main(): Promise<void> {
     await loser.next(['start']);
     loser.say({ t: 'bye' });
     const again = await winner.next(['record']);
-    check('leaving hands the other the game, and the record counts it', again.tally.games === 2 && again.tally.wins === 2 && again.tally.best === 2, JSON.stringify(again.tally));
+    check(
+      'leaving hands the other the game, and the record counts it',
+      again.tally.games === 2 && again.tally.wins === 2 && again.tally.best === 2,
+      JSON.stringify(again.tally),
+    );
   });
 
   await scenario('A game with anyone: nobody else comes', async () => {
@@ -265,7 +299,10 @@ async function main(): Promise<void> {
     await sleep(wait);
     other.say({ t: 'tick' });
     await other.next(['due', 'reveal']);
-    check('it remembers the game, and plays the turn of the player who took too long', other.log.length > before && (other.state?.out.length ?? 1) === 0);
+    check(
+      'it remembers the game, and plays the turn of the player who took too long',
+      other.log.length > before && (other.state?.out.length ?? 1) === 0,
+    );
     await play([a, b]);
     check('the game goes on to the end', a.state?.phase === 'over');
     check('the dice check out across the sleep', (await a.diceHold()) && (await b.diceHold()));

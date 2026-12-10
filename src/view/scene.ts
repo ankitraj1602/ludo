@@ -2,10 +2,10 @@
 // It only draws what it is told; all game logic lives in src/engine.
 
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { LAYOUT, TOKENS, absIndex, spot, startSeat, type Arms, type Layout, type Point } from '../engine/board';
-import { MAX_PLAYERS, isBlocked, isOut, isShielded, type GameEvent, type GameState, type PowerKind } from '../engine/game';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { type Arms, absIndex, LAYOUT, type Layout, type Point, spot, startSeat, TOKENS } from '../engine/board';
+import { type GameEvent, type GameState, isBlocked, isOut, isShielded, MAX_PLAYERS, type PowerKind } from '../engine/game';
 import { sfx } from './audio';
 
 export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
@@ -204,8 +204,7 @@ export class BoardView {
   private buildBoard(): void {
     const L = this.layout;
     const round = L.arms === 6;
-    const mat = (color: string, roughness = 0.55, metalness = 0) =>
-      new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    const mat = (color: string, roughness = 0.55, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
     const add = (geo: THREE.BufferGeometry, material: THREE.Material, at: THREE.Vector3, turn = 0, cast = false) => {
       const mesh = new THREE.Mesh(geo, material);
       mesh.position.copy(at);
@@ -217,7 +216,13 @@ export class BoardView {
     };
 
     if (round) {
-      add(new THREE.CylinderGeometry(L.extent + 0.45, L.extent + 0.45, 0.9, 72), mat('#151a3a', 0.35, 0.3), new THREE.Vector3(0, -0.46, 0), 0, true);
+      add(
+        new THREE.CylinderGeometry(L.extent + 0.45, L.extent + 0.45, 0.9, 72),
+        mat('#151a3a', 0.35, 0.3),
+        new THREE.Vector3(0, -0.46, 0),
+        0,
+        true,
+      );
       add(new THREE.CylinderGeometry(L.extent - 0.3, L.extent - 0.3, 0.1, 72), mat('#0d1128', 0.8), new THREE.Vector3(0, -0.04, 0));
     } else {
       add(new RoundedBoxGeometry(17, 0.9, 17, 6, 0.45), mat('#151a3a', 0.35, 0.3), new THREE.Vector3(0, -0.46, 0), 0, true);
@@ -244,7 +249,10 @@ export class BoardView {
     this.yardMats = [];
     for (let seat = 0; seat < L.arms; seat++) {
       const yardMat = new THREE.MeshStandardMaterial({
-        color: SEAT_COLORS[seat], roughness: 0.4, emissive: SEAT_COLORS[seat], emissiveIntensity: 0,
+        color: SEAT_COLORS[seat],
+        roughness: 0.4,
+        emissive: SEAT_COLORS[seat],
+        emissiveIntensity: 0,
       });
       this.yardMats.push(yardMat);
       add(yardGeo, yardMat, W(L.yard[seat], 0.1));
@@ -265,7 +273,15 @@ export class BoardView {
 
   private buildTokens(): void {
     const profile: THREE.Vector2[] = [
-      [0, 0], [0.36, 0], [0.38, 0.05], [0.34, 0.12], [0.21, 0.2], [0.15, 0.42], [0.12, 0.54], [0.2, 0.6], [0.13, 0.65],
+      [0, 0],
+      [0.36, 0],
+      [0.38, 0.05],
+      [0.34, 0.12],
+      [0.21, 0.2],
+      [0.15, 0.42],
+      [0.12, 0.54],
+      [0.2, 0.6],
+      [0.13, 0.65],
     ].map(([r, y]) => new THREE.Vector2(r, y));
     for (let a = -55; a <= 90; a += 12) {
       const rad = (a * Math.PI) / 180;
@@ -277,13 +293,21 @@ export class BoardView {
     const lockMat = new THREE.MeshBasicMaterial({ color: '#ffd24a' });
     const bubbleGeo = new THREE.SphereGeometry(0.62, 24, 16);
     const bubbleMat = new THREE.MeshStandardMaterial({
-      color: POWER_COLORS.shield, transparent: true, opacity: 0.28, roughness: 0.1, depthWrite: false,
-      emissive: POWER_COLORS.shield, emissiveIntensity: 0.5,
+      color: POWER_COLORS.shield,
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.1,
+      depthWrite: false,
+      emissive: POWER_COLORS.shield,
+      emissiveIntensity: 0.5,
     });
 
     for (const seat of ALL_SEATS) {
       const bodyMat = new THREE.MeshPhysicalMaterial({
-        color: SEAT_COLORS[seat], roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12,
+        color: SEAT_COLORS[seat],
+        roughness: 0.28,
+        clearcoat: 1,
+        clearcoatRoughness: 0.12,
       });
       const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
       const row: THREE.Group[] = [];
@@ -322,8 +346,37 @@ export class BoardView {
       g.fillRect(0, 0, 128, 128);
       g.fillStyle = value === 1 || value === 6 ? '#e5383b' : '#1b1f3b';
       const dots: Record<number, [number, number][]> = {
-        1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]],
-        5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]],
+        1: [[1, 1]],
+        2: [
+          [0, 0],
+          [2, 2],
+        ],
+        3: [
+          [0, 0],
+          [1, 1],
+          [2, 2],
+        ],
+        4: [
+          [0, 0],
+          [2, 0],
+          [0, 2],
+          [2, 2],
+        ],
+        5: [
+          [0, 0],
+          [2, 0],
+          [1, 1],
+          [0, 2],
+          [2, 2],
+        ],
+        6: [
+          [0, 0],
+          [2, 0],
+          [0, 1],
+          [2, 1],
+          [0, 2],
+          [2, 2],
+        ],
       };
       for (const [x, y] of dots[value]) {
         g.beginPath();
@@ -408,7 +461,11 @@ export class BoardView {
     } else {
       g.roundRect(34, 34, 60, 60, 12);
       g.stroke();
-      for (const [x, y] of [[50, 50], [78, 78], [64, 64]]) {
+      for (const [x, y] of [
+        [50, 50],
+        [78, 78],
+        [64, 64],
+      ]) {
         g.beginPath();
         g.arc(x, y, 6, 0, Math.PI * 2);
         g.fill();
@@ -498,10 +555,12 @@ export class BoardView {
       if (token.position.distanceToSquared(slot.at) < 1e-5 && Math.abs(token.scale.x - slot.scale) < 1e-3) continue;
       const from = token.position.clone();
       const scale = token.scale.x;
-      moves.push(this.tween(140, (k) => {
-        token.position.lerpVectors(from, slot.at, k);
-        token.scale.setScalar(scale + (slot.scale - scale) * k);
-      }));
+      moves.push(
+        this.tween(140, (k) => {
+          token.position.lerpVectors(from, slot.at, k);
+          token.scale.setScalar(scale + (slot.scale - scale) * k);
+        }),
+      );
     }
     await Promise.all(moves);
   }
@@ -537,7 +596,8 @@ export class BoardView {
     // Each player looks along their own arm, with their yard to its left.
     this.azimuthTarget = -Math.PI / 2 - viewSeat * ((2 * Math.PI) / state.arms);
     // Rotate the short way round from wherever the menu orbit left the camera.
-    this.azimuth = this.azimuthTarget + Math.atan2(Math.sin(this.azimuth - this.azimuthTarget), Math.cos(this.azimuth - this.azimuthTarget));
+    this.azimuth =
+      this.azimuthTarget + Math.atan2(Math.sin(this.azimuth - this.azimuthTarget), Math.cos(this.azimuth - this.azimuthTarget));
     this.sync(state);
     this.resize();
   }
@@ -709,12 +769,16 @@ export class BoardView {
     const sy = ty + spin();
     const sz = tz + spin();
     const base = this.diceHome(seat).y;
-    await this.tween(620, (k) => {
-      this.dice.rotation.set(sx + (tx - sx) * k, sy + (ty - sy) * k, sz + (tz - sz) * k);
-      // One tall bounce followed by a small one.
-      const arc = k < 0.7 ? Math.sin((k / 0.7) * Math.PI) * 1.5 : Math.sin(((k - 0.7) / 0.3) * Math.PI) * 0.25;
-      this.dice.position.y = base + arc;
-    }, easeOut);
+    await this.tween(
+      620,
+      (k) => {
+        this.dice.rotation.set(sx + (tx - sx) * k, sy + (ty - sy) * k, sz + (tz - sz) * k);
+        // One tall bounce followed by a small one.
+        const arc = k < 0.7 ? Math.sin((k / 0.7) * Math.PI) * 1.5 : Math.sin(((k - 0.7) / 0.3) * Math.PI) * 0.25;
+        this.dice.position.y = base + arc;
+      },
+      easeOut,
+    );
     sfx.land(value);
     await this.wait(240);
   }
@@ -731,11 +795,15 @@ export class BoardView {
       const b = W(spot(L, seat, p, i), groundY(L, p));
       const scale = token.scale.x;
       const target = p === L.home ? 0.62 : 1;
-      await this.tween(dash ? 70 : 125, (k) => {
-        token.position.lerpVectors(a, b, k);
-        token.position.y += Math.sin(Math.PI * k) * (from < 0 ? 1.1 : 0.5);
-        token.scale.setScalar(scale + (target - scale) * k);
-      }, linear);
+      await this.tween(
+        dash ? 70 : 125,
+        (k) => {
+          token.position.lerpVectors(a, b, k);
+          token.position.y += Math.sin(Math.PI * k) * (from < 0 ? 1.1 : 0.5);
+          token.scale.setScalar(scale + (target - scale) * k);
+        },
+        linear,
+      );
       sfx.tick(p);
     }
     this.pos[seat][i] = to;
@@ -769,7 +837,11 @@ export class BoardView {
     const velocity: THREE.Vector3[] = [];
     const c = new THREE.Color();
     for (let n = 0; n < count; n++) {
-      velocity.push(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(power * (0.4 + Math.random() * 0.6)));
+      velocity.push(
+        new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5)
+          .normalize()
+          .multiplyScalar(power * (0.4 + Math.random() * 0.6)),
+      );
       c.set(colors[n % colors.length]);
       tint.set([c.r, c.g, c.b], n * 3);
     }
@@ -780,16 +852,20 @@ export class BoardView {
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false;
     this.scene.add(points);
-    void this.tween(900, (k) => {
-      const t = k * 0.9;
-      velocity.forEach((v, n) => {
-        positions[n * 3] = at.x + v.x * t;
-        positions[n * 3 + 1] = Math.max(at.y + v.y * t - 5 * t * t, 0.05);
-        positions[n * 3 + 2] = at.z + v.z * t;
-      });
-      geo.attributes.position.needsUpdate = true;
-      mat.opacity = 1 - k * k;
-    }, linear).then(() => {
+    void this.tween(
+      900,
+      (k) => {
+        const t = k * 0.9;
+        velocity.forEach((v, n) => {
+          positions[n * 3] = at.x + v.x * t;
+          positions[n * 3 + 1] = Math.max(at.y + v.y * t - 5 * t * t, 0.05);
+          positions[n * 3 + 2] = at.z + v.z * t;
+        });
+        geo.attributes.position.needsUpdate = true;
+        mat.opacity = 1 - k * k;
+      },
+      linear,
+    ).then(() => {
       this.scene.remove(points);
       geo.dispose();
       mat.dispose();
@@ -895,9 +971,15 @@ export class BoardView {
     // the six-arm board is treated as the circle it sweeps out. Points above the
     // surface stand for the tokens on its edge.
     const reach = this.menuMode ? this.layout.extent : SURFACE[this.layout.arms];
-    const rim: [number, number][] = this.layout.arms === 4
-      ? [[-reach, -reach], [-reach, reach], [reach, -reach], [reach, reach]]
-      : Array.from({ length: 16 }, (_, k) => [reach * Math.cos((k * Math.PI) / 8), reach * Math.sin((k * Math.PI) / 8)]);
+    const rim: [number, number][] =
+      this.layout.arms === 4
+        ? [
+            [-reach, -reach],
+            [-reach, reach],
+            [reach, -reach],
+            [reach, reach],
+          ]
+        : Array.from({ length: 16 }, (_, k) => [reach * Math.cos((k * Math.PI) / 8), reach * Math.sin((k * Math.PI) / 8)]);
     const points = rim.flatMap(([x, z]) => [0, 1].map((y) => new THREE.Vector3(x, y, z)));
     const probe = this.camera.clone();
     const bounds = (distance: number) => {
@@ -935,8 +1017,10 @@ export class BoardView {
     const toPixels = (y: number) => ((1 - y) / 2) * h;
     const half = (stretch * (box.maxY - box.minY)) / 2;
     this.onFit?.({
-      left: ((1 + box.minX) / 2) * w, right: ((1 + box.maxX) / 2) * w,
-      top: toPixels(this.fit.window + half), bottom: toPixels(this.fit.window - half),
+      left: ((1 + box.minX) / 2) * w,
+      right: ((1 + box.maxX) / 2) * w,
+      top: toPixels(this.fit.window + half),
+      bottom: toPixels(this.fit.window - half),
     });
   }
 
@@ -956,8 +1040,14 @@ export class BoardView {
     const point = new THREE.Vector3();
     for (const token of this.pickable.values()) {
       // Aim at the middle of the piece, not at its foot.
-      point.copy(token.position).setY(token.position.y + (0.45 * token.scale.x) / (this.stretched || 1)).project(this.camera);
-      const gap = Math.hypot(((point.x + 1) / 2) * rect.width - (e.clientX - rect.left), ((1 - point.y) / 2) * rect.height - (e.clientY - rect.top));
+      point
+        .copy(token.position)
+        .setY(token.position.y + (0.45 * token.scale.x) / (this.stretched || 1))
+        .project(this.camera);
+      const gap = Math.hypot(
+        ((point.x + 1) / 2) * rect.width - (e.clientX - rect.left),
+        ((1 - point.y) / 2) * rect.height - (e.clientY - rect.top),
+      );
       if (gap < nearestGap) {
         nearestGap = gap;
         nearest = token;

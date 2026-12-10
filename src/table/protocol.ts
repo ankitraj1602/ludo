@@ -9,7 +9,7 @@
 import type { Level } from '../ai/bots';
 import type { BotId } from '../ai/cast';
 import type { Action, GameEvent, GameState, ModeId } from '../engine/game';
-import { MAX_PLAYERS, MODES, canTeam } from '../engine/game';
+import { canTeam, MAX_PLAYERS, MODES } from '../engine/game';
 import type { FormatId } from '../matchmaking/protocol';
 
 /** Raised whenever a message changes shape, so an old app is told to update instead of misbehaving. */
@@ -27,7 +27,10 @@ export const cleanCode = (raw: string): string => raw.replace(/\D/g, '').slice(0
 
 export const NAME_LENGTH = 14;
 export const cleanName = (raw: unknown): string =>
-  String(raw ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, NAME_LENGTH) || 'Player';
+  String(raw ?? '')
+    .replace(/[\u0000-\u001f]/g, '')
+    .trim()
+    .slice(0, NAME_LENGTH) || 'Player';
 
 /** A player's key is made on their phone and never shown. Who they are to everyone else is a hash of it. */
 const KEY = /^[a-f0-9]{48,64}$/;

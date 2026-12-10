@@ -23,9 +23,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import { newId } from '../../src/matchmaking/protocol';
-import { CLOSE, PING, PONG, type GroupWire, type ServerMsg, type Tally } from '../../src/table/protocol';
-import { Table, recordGame, upsertGroup, type Deps, type Effect, type Output, type Snapshot } from '../../src/table/table';
-import { PASS_HEADER, matchmaker, type Env, type Pass } from './shared';
+import { CLOSE, type GroupWire, PING, PONG, type ServerMsg, type Tally } from '../../src/table/protocol';
+import { type Deps, type Effect, type Output, recordGame, type Snapshot, Table, upsertGroup } from '../../src/table/table';
+import { type Env, matchmaker, PASS_HEADER, type Pass } from './shared';
 
 /** What rides along with each connection while the object sleeps. */
 interface Attachment {
@@ -84,9 +84,15 @@ export class TableRoom extends DurableObject<Env> {
     snap ??= (await this.ctx.storage.get<Snapshot>(TABLE)) ?? null;
     // Another event may have built the table while storage was being read.
     if (this.table) return this.table;
-    const table = this.table = new Table(deps, snap);
+    const table = (this.table = new Table(deps, snap));
     // Anyone the stored table remembers who is not connected now dropped out while nobody was looking.
-    if (snap) await this.settle(table.reconcile(sockets.map((ws) => attached(ws).id), Date.now()));
+    if (snap)
+      await this.settle(
+        table.reconcile(
+          sockets.map((ws) => attached(ws).id),
+          Date.now(),
+        ),
+      );
     return table;
   }
 
@@ -155,12 +161,16 @@ export class TableRoom extends DurableObject<Env> {
         break;
       // What comes back from another object has lost the exact type it had; it is the group all the same.
       case 'groupOpen': {
-        const group = await this.groupRoom(effect.group.id).groupOpen(effect.group) as unknown as GroupWire;
+        const group = (await this.groupRoom(effect.group.id).groupOpen(effect.group)) as unknown as GroupWire;
         await this.settle(table.groupKnown(group, Date.now()));
         break;
       }
       case 'groupResult': {
-        const group = await this.groupRoom(effect.group.id).groupRecord(effect.group, effect.played, effect.winners) as unknown as GroupWire;
+        const group = (await this.groupRoom(effect.group.id).groupRecord(
+          effect.group,
+          effect.played,
+          effect.winners,
+        )) as unknown as GroupWire;
         await this.settle(table.groupKnown(group, Date.now()));
         break;
       }
@@ -210,9 +220,10 @@ export class TableRoom extends DurableObject<Env> {
     if (pass.find && !used) return turnAway('gone');
     if (sockets.length >= MAX_SOCKETS) return turnAway('full');
 
-    const setup = pass.setup.kind === 'group'
-      ? { ...pass.setup, group: table.group ?? (await this.ctx.storage.get<GroupWire>(GROUP)) ?? null }
-      : pass.setup;
+    const setup =
+      pass.setup.kind === 'group'
+        ? { ...pass.setup, group: table.group ?? (await this.ctx.storage.get<GroupWire>(GROUP)) ?? null }
+        : pass.setup;
     table.setup(setup);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ id: newId(), ticket: pass.ticket, snap: table.snapshot() } satisfies Attachment);

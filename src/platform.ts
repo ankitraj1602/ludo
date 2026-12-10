@@ -43,5 +43,6 @@ export function onBackButton(handler: () => boolean): void {
   void import('@capacitor/app').then(({ App }) =>
     App.addListener('backButton', () => {
       if (!handler()) void App.exitApp();
-    }));
+    }),
+  );
 }

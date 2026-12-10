@@ -12,27 +12,42 @@
 //   - Screens below those have a back arrow at the top. Dialogs (leave game,
 //     errors, results) are cards over what is behind them.
 
-import { LEVELS, LEVEL_IDS, type Level } from '../ai/bots';
-import { BOT_IDS, CAST, type BotId } from '../ai/cast';
+import { LEVEL_IDS, LEVELS, type Level } from '../ai/bots';
+import { BOT_IDS, type BotId, CAST } from '../ai/cast';
 import {
-  MAX_PLAYERS, MODES, canTeam, createGame, describeRules, rulesFor, sameTeam, seatsFor,
-  type GameState, type ModeId,
+  canTeam,
+  createGame,
+  describeRules,
+  type GameState,
+  MAX_PLAYERS,
+  MODES,
+  type ModeId,
+  rulesFor,
+  sameTeam,
+  seatsFor,
 } from '../engine/game';
-import { verifyGame, type Base, type FairSecret } from '../fair';
-import { findGroup, gamesOf, groups, keepGroup, parseGroup, removeGroup, standings, type Group } from '../groups';
-import { FORMATS, isFormat, isId, type FormatId } from '../matchmaking/protocol';
-import { Link, SERVER, type Ended } from '../net/link';
+import { type Base, type FairSecret, verifyGame } from '../fair';
+import { findGroup, type Group, gamesOf, groups, keepGroup, parseGroup, removeGroup, standings } from '../groups';
+import { FORMATS, type FormatId, isFormat, isId } from '../matchmaking/protocol';
+import { type Ended, Link, SERVER } from '../net/link';
 import { canShare, groupLink, inviteLink, onBackButton, share } from '../platform';
 import { playerId, playerKey } from '../player';
-import { Session, botSeat, type SeatInfo, type SessionOptions } from '../session';
-import { noteFinish, noteStart, setTally, tallyOf, type Board } from '../stats';
+import { botSeat, type SeatInfo, Session, type SessionOptions } from '../session';
+import { type Board, noteFinish, noteStart, setTally, tallyOf } from '../stats';
 import { load, save } from '../storage';
 import {
-  CODE_LENGTH, ROOM_BOTS, cleanCode, cleanName, type LobbyInfo, type ServerMsg, type Settings, type StartMsg,
+  CODE_LENGTH,
+  cleanCode,
+  cleanName,
+  type LobbyInfo,
+  ROOM_BOTS,
+  type ServerMsg,
+  type Settings,
+  type StartMsg,
 } from '../table/protocol';
 import { sfx } from '../view/audio';
-import { SEAT_COLORS, type BoardView } from '../view/scene';
-import { h, store, type Child } from './dom';
+import { type BoardView, SEAT_COLORS } from '../view/scene';
+import { type Child, h, store } from './dom';
 import { Hud } from './hud';
 import { beatenAt, noteGame, recordOf } from './records';
 
@@ -65,10 +80,17 @@ const MODE_ICONS: Record<ModeId, string> = { classic: '🏠', rush: '⏱️', su
 const MODE_CHOICES = (Object.keys(MODES) as ModeId[]).map((id): Option<ModeId> => [id, MODES[id].name, MODE_ICONS[id]]);
 const MEDALS: Record<Level, string> = { easy: '🥉', pro: '🥈', legend: '🥇' };
 const TRAITS: [keyof (typeof CAST)[BotId]['traits'], string][] = [
-  ['attack', 'Attack'], ['defence', 'Defence'], ['speed', 'Speed'], ['guile', 'Guile'],
+  ['attack', 'Attack'],
+  ['defence', 'Defence'],
+  ['speed', 'Speed'],
+  ['guile', 'Guile'],
 ];
 type Tab = 'play' | 'medals' | 'me';
-const TABS: [Tab, string, string][] = [['play', '🎲', 'Play'], ['medals', '🏅', 'Medals'], ['me', '👤', 'Me']];
+const TABS: [Tab, string, string][] = [
+  ['play', '🎲', 'Play'],
+  ['medals', '🏅', 'Medals'],
+  ['me', '👤', 'Me'],
+];
 const teamLabel = (players: number): string => `🤝 Teams: ${players / 2} against ${players / 2}`;
 
 /** What the player last chose on the new-game screen. */
@@ -110,10 +132,7 @@ const asBot = (id: unknown): BotId => (BOT_IDS.includes(id as BotId) ? (id as Bo
 const asLevel = (level: unknown): Level => (LEVEL_IDS.includes(level as Level) ? (level as Level) : 'pro');
 
 /** What the player is doing online, which decides what an answer from the server means. */
-type Mode =
-  | { kind: 'anyone'; format: FormatId; tries: number }
-  | { kind: 'room' }
-  | { kind: 'group'; id: string };
+type Mode = { kind: 'anyone'; format: FormatId; tries: number } | { kind: 'room' } | { kind: 'group'; id: string };
 
 /** The game this phone was in, kept so that it can be gone back to after the app was closed. */
 interface Live {
@@ -127,9 +146,14 @@ function liveGame(): Live | null {
   if (!raw || typeof raw.at !== 'string' || !/^(table|room|group)\/[a-z0-9]{6,40}$/.test(raw.at)) return null;
   if (typeof raw.time !== 'number' || Date.now() - raw.time > LIVE_MS) return null;
   const m = raw.mode as { kind?: unknown; format?: unknown; id?: unknown } | undefined;
-  const mode: Mode | null = m?.kind === 'anyone' && isFormat(m.format) ? { kind: 'anyone', format: m.format, tries: MATCH_TRIES }
-    : m?.kind === 'group' && isId(m.id) ? { kind: 'group', id: m.id }
-      : m?.kind === 'room' ? { kind: 'room' } : null;
+  const mode: Mode | null =
+    m?.kind === 'anyone' && isFormat(m.format)
+      ? { kind: 'anyone', format: m.format, tries: MATCH_TRIES }
+      : m?.kind === 'group' && isId(m.id)
+        ? { kind: 'group', id: m.id }
+        : m?.kind === 'room'
+          ? { kind: 'room' }
+          : null;
   return mode && { at: raw.at, mode, time: raw.time };
 }
 
@@ -171,7 +195,11 @@ export class App {
   /** Where the back button leads from the screen on show; null on the first screen, where it closes the app. */
   private back: (() => void) | null = null;
 
-  constructor(private view: BoardView, private ui: HTMLElement, hudRoot: HTMLElement) {
+  constructor(
+    private view: BoardView,
+    private ui: HTMLElement,
+    hudRoot: HTMLElement,
+  ) {
     this.hud = new Hud(hudRoot);
     view.onFit = (board) => this.hud.setBoard(board);
     window.addEventListener('resize', () => this.fitBoard());
@@ -201,28 +229,58 @@ export class App {
   /** A top-level destination: its content above the navigation bar. */
   private page(tab: Tab, ...kids: Child[]): void {
     this.back = tab === 'play' ? null : () => this.play();
-    const nav = h('nav', { class: 'nav' }, ...TABS.map(([id, icon, label]) =>
-      h('button', { class: id === tab ? 'on' : '', 'aria-current': id === tab && 'page', onclick: () => {
-        sfx.click();
-        if (id === 'play') this.play();
-        else if (id === 'medals') this.medals();
-        else this.me();
-      } }, h('span', { class: 'icon' }, icon), label)));
+    const nav = h(
+      'nav',
+      { class: 'nav' },
+      ...TABS.map(([id, icon, label]) =>
+        h(
+          'button',
+          {
+            class: id === tab ? 'on' : '',
+            'aria-current': id === tab && 'page',
+            onclick: () => {
+              sfx.click();
+              if (id === 'play') this.play();
+              else if (id === 'medals') this.medals();
+              else this.me();
+            },
+          },
+          h('span', { class: 'icon' }, icon),
+          label,
+        ),
+      ),
+    );
     this.ui.replaceChildren(h('div', { class: `page tab-${tab}` }, h('div', { class: 'page-body' }, ...kids), nav));
   }
 
   /** A screen below a destination: a back arrow and title, scrolling content, and its main action pinned at the bottom. */
   private sheet(title: string, back: () => void, kids: Child[], action?: Child): void {
     this.back = back;
-    this.ui.replaceChildren(h('div', { class: 'page' },
-      h('header', { class: 'appbar' },
-        h('button', { class: 'back', 'aria-label': 'Back', onclick: () => {
-          sfx.click();
-          back();
-        } }, '←'),
-        h('h2', {}, title)),
-      h('div', { class: 'page-body' }, h('div', { class: 'column' }, ...kids)),
-      action && h('footer', { class: 'action' }, action)));
+    this.ui.replaceChildren(
+      h(
+        'div',
+        { class: 'page' },
+        h(
+          'header',
+          { class: 'appbar' },
+          h(
+            'button',
+            {
+              class: 'back',
+              'aria-label': 'Back',
+              onclick: () => {
+                sfx.click();
+                back();
+              },
+            },
+            '←',
+          ),
+          h('h2', {}, title),
+        ),
+        h('div', { class: 'page-body' }, h('div', { class: 'column' }, ...kids)),
+        action && h('footer', { class: 'action' }, action),
+      ),
+    );
   }
 
   /** A dialog: a card over whatever is behind it. */
@@ -232,33 +290,61 @@ export class App {
   }
 
   private button(label: string, onclick: () => void, cls = ''): HTMLButtonElement {
-    return h('button', { class: `btn ${cls}`, onclick: () => {
-      sfx.click();
-      onclick();
-    } }, label);
+    return h(
+      'button',
+      {
+        class: `btn ${cls}`,
+        onclick: () => {
+          sfx.click();
+          onclick();
+        },
+      },
+      label,
+    );
   }
 
   /** One choice out of a few, as a row of buttons. A choice with a picture shows it above its word. */
   private segmented<T extends string | number>(options: Option<T>[], current: T, pick: (value: T) => void): HTMLElement {
-    return h('div', { class: 'seg' }, ...options.map(([value, label, icon]) =>
-      h('button', { class: `${value === current ? 'on' : ''} ${icon ? 'pictured' : ''}`, 'aria-pressed': String(value === current), onclick: () => {
-        sfx.click();
-        pick(value);
-      } }, icon && h('span', { class: 'pic' }, icon), label)));
+    return h(
+      'div',
+      { class: 'seg' },
+      ...options.map(([value, label, icon]) =>
+        h(
+          'button',
+          {
+            class: `${value === current ? 'on' : ''} ${icon ? 'pictured' : ''}`,
+            'aria-pressed': String(value === current),
+            onclick: () => {
+              sfx.click();
+              pick(value);
+            },
+          },
+          icon && h('span', { class: 'pic' }, icon),
+          label,
+        ),
+      ),
+    );
   }
 
   private nameInput(): HTMLInputElement {
     return h('input', {
-      class: 'input', placeholder: 'Your name', maxlength: 14, value: this.name, autocomplete: 'off',
+      class: 'input',
+      placeholder: 'Your name',
+      maxlength: 14,
+      value: this.name,
+      autocomplete: 'off',
       oninput: (e: Event) => store.set('name', cleanName((e.target as HTMLInputElement).value)),
     });
   }
 
   /** Choice of game, with the rules of the chosen one in a line underneath. */
   private modePicker(mode: ModeId, players: number, pick: (m: ModeId) => void): HTMLElement {
-    return h('div', { class: 'field' },
+    return h(
+      'div',
+      { class: 'field' },
       this.segmented<ModeId>(MODE_CHOICES, mode, pick),
-      h('p', { class: 'fine' }, describeRules(rulesFor(mode, players))));
+      h('p', { class: 'fine' }, describeRules(rulesFor(mode, players))),
+    );
   }
 
   /** Who sits where. People are spread evenly round the table, so two of them in a team game are partners. */
@@ -266,9 +352,12 @@ export class App {
     const taken = new Set(Array.from({ length: table.people }, (_, i) => Math.floor((i * table.count) / table.people)));
     let person = 0;
     let bot = 0;
-    return seatsFor(table.count).map((seat, i): SeatInfo => (taken.has(i)
-      ? { seat, name: cleanName(names[person++]), kind: 'human', owner: 'local' }
-      : botSeat(seat, lineup[bot++], table.level)));
+    return seatsFor(table.count).map(
+      (seat, i): SeatInfo =>
+        taken.has(i)
+          ? { seat, name: cleanName(names[person++]), kind: 'human', owner: 'local' }
+          : botSeat(seat, lineup[bot++], table.level),
+    );
   }
 
   private playerNames(): string[] {
@@ -281,30 +370,63 @@ export class App {
   private play(): void {
     this.leaveGame();
     const way = (icon: string, title: string, note: string, open: () => void, cls = '') =>
-      h('button', { class: `way ${cls}`, onclick: () => {
-        sfx.click();
-        open();
-      } }, h('span', { class: 'pic' }, icon), h('span', {}, h('b', {}, title), h('i', {}, note)), h('span', { class: 'go' }, '▶'));
+      h(
+        'button',
+        {
+          class: `way ${cls}`,
+          onclick: () => {
+            sfx.click();
+            open();
+          },
+        },
+        h('span', { class: 'pic' }, icon),
+        h('span', {}, h('b', {}, title), h('i', {}, note)),
+        h('span', { class: 'go' }, '▶'),
+      );
 
-    this.page('play',
+    this.page(
+      'play',
       h('div', { class: 'hero' }, h('h1', { class: 'logo' }, 'LUDO', h('span', {}, 'NOVA'))),
-      h('div', { class: 'actions' },
+      h(
+        'div',
+        { class: 'actions' },
         way('🤖', 'Computer', 'Play now', () => this.setup('computer'), 'primary'),
         way('👥', 'Friends', 'On this phone', () => this.setup('phone')),
-        way('🌐', 'Online', 'Anyone, or friends far away', () => this.friends())));
+        way('🌐', 'Online', 'Anyone, or friends far away', () => this.friends()),
+      ),
+    );
     this.fitBoard();
   }
 
   /** Medals: the computer players, with the medals won against each of them. */
   private medals(): void {
-    this.page('medals', h('div', { class: 'column' },
-      h('h2', {}, 'Medals'),
-      h('p', { class: 'fine left' }, `Beat a computer player to win its medal: ${LEVEL_IDS.map((l) => `${MEDALS[l]} ${LEVELS[l].name}`).join('  ')}`),
-      ...BOT_IDS.map((id) => h('button', { class: 'bot-pick wide', onclick: () => this.profile(id, () => this.medals()) },
-        h('span', { class: 'face' }, CAST[id].avatar),
-        h('span', {}, h('b', {}, CAST[id].name), h('i', {}, CAST[id].title)),
-        h('span', { class: 'medals' }, LEVEL_IDS.map((l) => (beatenAt(id).includes(l) ? MEDALS[l] : '▫️')).join('')))),
-      h('p', { class: 'fine left' }, 'In a game they sometimes show their plan: 🎯 chasing you, 🛡️ staying safe, 💨 running home. Not all of them tell the truth.')));
+    this.page(
+      'medals',
+      h(
+        'div',
+        { class: 'column' },
+        h('h2', {}, 'Medals'),
+        h(
+          'p',
+          { class: 'fine left' },
+          `Beat a computer player to win its medal: ${LEVEL_IDS.map((l) => `${MEDALS[l]} ${LEVELS[l].name}`).join('  ')}`,
+        ),
+        ...BOT_IDS.map((id) =>
+          h(
+            'button',
+            { class: 'bot-pick wide', onclick: () => this.profile(id, () => this.medals()) },
+            h('span', { class: 'face' }, CAST[id].avatar),
+            h('span', {}, h('b', {}, CAST[id].name), h('i', {}, CAST[id].title)),
+            h('span', { class: 'medals' }, LEVEL_IDS.map((l) => (beatenAt(id).includes(l) ? MEDALS[l] : '▫️')).join('')),
+          ),
+        ),
+        h(
+          'p',
+          { class: 'fine left' },
+          'In a game they sometimes show their plan: 🎯 chasing you, 🛡️ staying safe, 💨 running home. Not all of them tell the truth.',
+        ),
+      ),
+    );
   }
 
   /** Me: name, records and sound. Each way of playing has a record of its own. */
@@ -316,29 +438,63 @@ export class App {
     const stat = (icon: string, value: string | number, label: string) =>
       h('div', { class: 'stat' }, h('span', { class: 'pic' }, icon), h('b', {}, String(value)), h('span', {}, label));
     const saved = groups();
-    this.page('me', h('div', { class: 'column' },
-      h('h2', {}, 'Me'),
-      h('label', {}, 'My name'),
-      this.nameInput(),
-      h('label', {}, '🤖 Against the computer'),
-      h('div', { class: 'stats' },
-        stat('🎲', computer.games, 'Games'), stat('🏆', computer.wins, 'Wins'), stat('🔥', computer.best, 'Wins in a row'),
-        stat('🏅', `${medals}/${BOT_IDS.length * LEVEL_IDS.length}`, 'Medals')),
-      h('label', {}, '🌍 With anyone'),
-      h('div', { class: 'stats' },
-        stat('🎲', total((t) => t.games), 'Games'), stat('🏆', total((t) => t.wins), 'Wins'),
-        stat('🔥', Math.max(...online.map((t) => t.best)), 'Wins in a row')),
-      h('label', {}, '👥 With friends'),
-      saved.length
-        ? h('div', { class: 'group' }, ...saved.map((group) => this.groupCard(group, () => this.me())))
-        : h('p', { class: 'fine left' }, 'Play in a room with friends. The scores of each group of friends are kept here.'),
-      h('label', {}, 'Sound'),
-      this.segmented<string>([['on', 'On', '🔊'], ['off', 'Off', '🔇']], sfx.isMuted() ? 'off' : 'on', (value) => {
-        sfx.setMuted(value === 'off');
-        this.me();
-      }),
-      h('label', {}, 'Fair play'),
-      h('p', { class: 'fine left' }, 'The dice are the same for everyone. Computer players never see a roll before it happens and never change one. After an online game, every phone can check all the rolls.')));
+    this.page(
+      'me',
+      h(
+        'div',
+        { class: 'column' },
+        h('h2', {}, 'Me'),
+        h('label', {}, 'My name'),
+        this.nameInput(),
+        h('label', {}, '🤖 Against the computer'),
+        h(
+          'div',
+          { class: 'stats' },
+          stat('🎲', computer.games, 'Games'),
+          stat('🏆', computer.wins, 'Wins'),
+          stat('🔥', computer.best, 'Wins in a row'),
+          stat('🏅', `${medals}/${BOT_IDS.length * LEVEL_IDS.length}`, 'Medals'),
+        ),
+        h('label', {}, '🌍 With anyone'),
+        h(
+          'div',
+          { class: 'stats' },
+          stat(
+            '🎲',
+            total((t) => t.games),
+            'Games',
+          ),
+          stat(
+            '🏆',
+            total((t) => t.wins),
+            'Wins',
+          ),
+          stat('🔥', Math.max(...online.map((t) => t.best)), 'Wins in a row'),
+        ),
+        h('label', {}, '👥 With friends'),
+        saved.length
+          ? h('div', { class: 'group' }, ...saved.map((group) => this.groupCard(group, () => this.me())))
+          : h('p', { class: 'fine left' }, 'Play in a room with friends. The scores of each group of friends are kept here.'),
+        h('label', {}, 'Sound'),
+        this.segmented<string>(
+          [
+            ['on', 'On', '🔊'],
+            ['off', 'Off', '🔇'],
+          ],
+          sfx.isMuted() ? 'off' : 'on',
+          (value) => {
+            sfx.setMuted(value === 'off');
+            this.me();
+          },
+        ),
+        h('label', {}, 'Fair play'),
+        h(
+          'p',
+          { class: 'fine left' },
+          'The dice are the same for everyone. Computer players never see a roll before it happens and never change one. After an online game, every phone can check all the rolls.',
+        ),
+      ),
+    );
   }
 
   // ------------------------------------------------------------------- setup
@@ -365,61 +521,131 @@ export class App {
         if (!canTeam(table.count)) table.teams = false;
         render();
       };
-      const sizes = kind === 'computer'
-        ? [h('label', {}, 'Players'), this.segmented<number>(PLAYER_COUNTS, table.count, (n) => resize(1, n - 1))]
-        : [
-          h('label', {}, '👥 People'),
-          this.segmented<number>(PLAYER_COUNTS, table.people, (n) => resize(n, bots)),
-          table.people < MAX_PLAYERS && h('label', {}, '🤖 Computer players'),
-          table.people < MAX_PLAYERS && this.segmented<number>(numbers(0, MAX_PLAYERS - table.people), bots, (n) => resize(table.people, n)),
-        ];
+      const sizes =
+        kind === 'computer'
+          ? [h('label', {}, 'Players'), this.segmented<number>(PLAYER_COUNTS, table.count, (n) => resize(1, n - 1))]
+          : [
+              h('label', {}, '👥 People'),
+              this.segmented<number>(PLAYER_COUNTS, table.people, (n) => resize(n, bots)),
+              table.people < MAX_PLAYERS && h('label', {}, '🤖 Computer players'),
+              table.people < MAX_PLAYERS &&
+                this.segmented<number>(numbers(0, MAX_PLAYERS - table.people), bots, (n) => resize(table.people, n)),
+            ];
 
       // People sharing the phone can put their names in, but do not have to.
-      const people = kind === 'phone' && h('div', { class: 'group' },
-        h('label', {}, 'Names'),
-        ...seats.filter((info) => info.kind === 'human').map((info, k) => h('div', { class: 'seat-row', style: `--c:${SEAT_COLORS[info.seat]}` },
-          h('span', { class: 'dot' }),
-          h('input', { class: 'input', maxlength: 14, value: names[k], 'aria-label': `Name of player ${k + 1}`, oninput: (e: Event) => {
-            names[k] = (e.target as HTMLInputElement).value;
-          } }))));
+      const people =
+        kind === 'phone' &&
+        h(
+          'div',
+          { class: 'group' },
+          h('label', {}, 'Names'),
+          ...seats
+            .filter((info) => info.kind === 'human')
+            .map((info, k) =>
+              h(
+                'div',
+                { class: 'seat-row', style: `--c:${SEAT_COLORS[info.seat]}` },
+                h('span', { class: 'dot' }),
+                h('input', {
+                  class: 'input',
+                  maxlength: 14,
+                  value: names[k],
+                  'aria-label': `Name of player ${k + 1}`,
+                  oninput: (e: Event) => {
+                    names[k] = (e.target as HTMLInputElement).value;
+                  },
+                }),
+              ),
+            ),
+        );
 
       // The computer players at the table: tap a face to read about one, or deal a different set.
-      const rivals = bots > 0 && h('div', { class: 'group' },
-        h('label', {}, kind === 'computer' ? 'You play against' : 'Also playing'),
-        h('div', { class: 'faces' },
-          ...seats.filter((info) => info.bot).map((info) => h('button', {
-            class: 'pick', style: `--c:${SEAT_COLORS[info.seat]}`, title: `About ${info.name}`, onclick: () => this.profile(info.bot!, render),
-          }, h('span', { class: 'face' }, CAST[info.bot!].avatar), info.name)),
-          h('button', { class: 'pick', title: 'Play against others', onclick: () => {
-            sfx.click();
-            lineup.push(...lineup.splice(0, bots));
-            render();
-          } }, h('span', { class: 'face' }, '🔄'), 'Others')),
-        h('label', {}, 'Level'),
-        this.segmented<Level>(LEVEL_CHOICES, table.level, (level) => {
-          table.level = level;
-          render();
-        }));
-
-      this.sheet(kind === 'computer' ? '🤖 Computer' : '👥 Friends', () => this.play(), [
-        h('div', { class: 'group' }, ...sizes),
-        rivals,
-        h('div', { class: 'group' },
-          h('label', {}, 'Game'),
-          this.modePicker(table.mode, table.count, (m) => {
-            table.mode = m;
+      const rivals =
+        bots > 0 &&
+        h(
+          'div',
+          { class: 'group' },
+          h('label', {}, kind === 'computer' ? 'You play against' : 'Also playing'),
+          h(
+            'div',
+            { class: 'faces' },
+            ...seats
+              .filter((info) => info.bot)
+              .map((info) =>
+                h(
+                  'button',
+                  {
+                    class: 'pick',
+                    style: `--c:${SEAT_COLORS[info.seat]}`,
+                    title: `About ${info.name}`,
+                    onclick: () => this.profile(info.bot!, render),
+                  },
+                  h('span', { class: 'face' }, CAST[info.bot!].avatar),
+                  info.name,
+                ),
+              ),
+            h(
+              'button',
+              {
+                class: 'pick',
+                title: 'Play against others',
+                onclick: () => {
+                  sfx.click();
+                  lineup.push(...lineup.splice(0, bots));
+                  render();
+                },
+              },
+              h('span', { class: 'face' }, '🔄'),
+              'Others',
+            ),
+          ),
+          h('label', {}, 'Level'),
+          this.segmented<Level>(LEVEL_CHOICES, table.level, (level) => {
+            table.level = level;
             render();
           }),
-          canTeam(table.count) && h('label', { class: 'check' },
-            h('input', { type: 'checkbox', checked: table.teams, onchange: (e: Event) => {
-              table.teams = (e.target as HTMLInputElement).checked;
+        );
+
+      this.sheet(
+        kind === 'computer' ? '🤖 Computer' : '👥 Friends',
+        () => this.play(),
+        [
+          h('div', { class: 'group' }, ...sizes),
+          rivals,
+          h(
+            'div',
+            { class: 'group' },
+            h('label', {}, 'Game'),
+            this.modePicker(table.mode, table.count, (m) => {
+              table.mode = m;
               render();
-            } }), teamLabel(table.count))),
-        people,
-      ], this.button('▶  Play', () => {
-        store.set('table', JSON.stringify(table));
-        this.startLocal(table.mode, table.teams, this.seating(table, lineup, names));
-      }, 'primary big'));
+            }),
+            canTeam(table.count) &&
+              h(
+                'label',
+                { class: 'check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: table.teams,
+                  onchange: (e: Event) => {
+                    table.teams = (e.target as HTMLInputElement).checked;
+                    render();
+                  },
+                }),
+                teamLabel(table.count),
+              ),
+          ),
+          people,
+        ],
+        this.button(
+          '▶  Play',
+          () => {
+            store.set('table', JSON.stringify(table));
+            this.startLocal(table.mode, table.teams, this.seating(table, lineup, names));
+          },
+          'primary big',
+        ),
+      );
     };
     render();
   }
@@ -428,32 +654,56 @@ export class App {
   private profile(id: BotId, back: () => void, dialog = false): void {
     const p = CAST[id];
     const body: Child[] = [
-      h('div', { class: 'profile-head' },
+      h(
+        'div',
+        { class: 'profile-head' },
         h('span', { class: 'face big' }, p.avatar),
-        h('div', {}, h('h2', {}, p.fullName), h('p', { class: 'blurb' }, `${p.title} · ${p.age} · ${p.from}`))),
+        h('div', {}, h('h2', {}, p.fullName), h('p', { class: 'blurb' }, `${p.title} · ${p.age} · ${p.from}`)),
+      ),
       h('p', { class: 'story' }, p.story),
       h('p', { class: 'quote' }, `“${p.quote}”`),
       h('label', {}, 'How they play'),
       h('p', { class: 'story' }, p.style),
-      h('div', { class: 'traits' }, ...TRAITS.flatMap(([key, label]) => [
-        h('span', {}, label),
-        h('span', { class: 'bar', title: `${p.traits[key]} out of 5` }, ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < p.traits[key] ? 'on' : '' }))),
-      ])),
+      h(
+        'div',
+        { class: 'traits' },
+        ...TRAITS.flatMap(([key, label]) => [
+          h('span', {}, label),
+          h(
+            'span',
+            { class: 'bar', title: `${p.traits[key]} out of 5` },
+            ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < p.traits[key] ? 'on' : '' })),
+          ),
+        ]),
+      ),
       h('label', {}, 'Your record'),
-      h('div', { class: 'record' }, ...LEVEL_IDS.flatMap((level) => {
-        const tally = recordOf(id, level);
-        return [
-          h('span', {}, `${tally.won ? MEDALS[level] : '▫️'} ${LEVELS[level].name}`),
-          h('span', { class: 'blurb' }, tally.played ? `you won ${tally.won}, ${p.name} won ${tally.lost}, of ${tally.played}` : 'not played yet'),
-        ];
-      })),
+      h(
+        'div',
+        { class: 'record' },
+        ...LEVEL_IDS.flatMap((level) => {
+          const tally = recordOf(id, level);
+          return [
+            h('span', {}, `${tally.won ? MEDALS[level] : '▫️'} ${LEVELS[level].name}`),
+            h(
+              'span',
+              { class: 'blurb' },
+              tally.played ? `you won ${tally.won}, ${p.name} won ${tally.lost}, of ${tally.played}` : 'not played yet',
+            ),
+          ];
+        }),
+      ),
     ];
     if (dialog) this.show(...body, this.button('Close', back, 'ghost'));
     else this.sheet(p.name, back, body);
   }
 
   private startLocal(mode: ModeId, teams: boolean, seats: SeatInfo[]): void {
-    this.rematch = () => this.startLocal(mode, teams, seats.map((s) => ({ ...s })));
+    this.rematch = () =>
+      this.startLocal(
+        mode,
+        teams,
+        seats.map((s) => ({ ...s })),
+      );
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const state = createGame({ mode, seats: seats.map((s) => s.seat), teams, seed });
     const viewSeat = (seats.find((s) => s.kind === 'human') ?? seats[0]).seat;
@@ -495,13 +745,20 @@ export class App {
   private confirmLeave(): void {
     const online = this.session && this.mode && this.session.state.phase !== 'over';
     // Among strangers the seat is given up. Among friends a computer player keeps it warm.
-    const note = !online ? null : this.mode?.kind === 'anyone' ? '🚪 The others play on without you.' : '🤖 A computer player plays for you until you are back.';
+    const note = !online
+      ? null
+      : this.mode?.kind === 'anyone'
+        ? '🚪 The others play on without you.'
+        : '🤖 A computer player plays for you until you are back.';
     this.show(
       h('h2', {}, 'Leave this game?'),
       note ? h('p', { class: 'fine' }, note) : null,
-      h('div', { class: 'row' },
+      h(
+        'div',
+        { class: 'row' },
         this.button('Stay', () => this.ui.replaceChildren(), 'ghost'),
-        this.button('Leave', () => this.play(), 'primary')),
+        this.button('Leave', () => this.play(), 'primary'),
+      ),
     );
   }
 
@@ -537,7 +794,10 @@ export class App {
     // Each way of playing has its own record. A game on one phone with several people on it has none.
     const rivals = session.seats.filter((s) => s.kind === 'bot' && s.bot && !sameTeam(state, s.seat, viewSeat));
     if (role === 'local' && session.seats.filter((s) => s.kind === 'human').length === 1) {
-      noteGame(rivals.map((s) => ({ id: s.bot!, level: s.level ?? 'pro', won: state.winners.includes(s.seat) })), won);
+      noteGame(
+        rivals.map((s) => ({ id: s.bot!, level: s.level ?? 'pro', won: state.winners.includes(s.seat) })),
+        won,
+      );
       noteStart('computer');
       noteFinish('computer', won);
     }
@@ -554,27 +814,38 @@ export class App {
 
     const victor = rivals.find((s) => s.seat === state.winners[0]);
     const speaker = victor ?? (won ? rivals[Math.floor(Math.random() * rivals.length)] : undefined);
-    const words = speaker && h('p', { class: 'quote' },
-      `“${victor ? CAST[speaker.bot!].win : CAST[speaker.bot!].lose}”`, h('span', {}, ` — ${speaker.name}`));
+    const words =
+      speaker &&
+      h('p', { class: 'quote' }, `“${victor ? CAST[speaker.bot!].win : CAST[speaker.bot!].lose}”`, h('span', {}, ` — ${speaker.name}`));
 
-    const stats = h('div', { class: 'dice-stats' },
+    const stats = h(
+      'div',
+      { class: 'dice-stats' },
       h('div', { class: 'ds-head' }, h('span', {}, 'Dice report'), h('span', {}, 'rolls'), h('span', {}, 'sixes'), h('span', {}, 'avg')),
       ...session.seats.map((info) => {
         const rolls = session.rolls[info.seat] ?? [];
         const avg = rolls.length ? rolls.reduce((a, b) => a + b, 0) / rolls.length : 0;
-        return h('div', { class: 'ds-row', style: `--c:${SEAT_COLORS[info.seat]}` },
+        return h(
+          'div',
+          { class: 'ds-row', style: `--c:${SEAT_COLORS[info.seat]}` },
           h('span', {}, h('i', { class: 'dot' }), info.name),
           h('span', {}, String(rolls.length)),
           h('span', {}, String(rolls.filter((r) => r === 6).length)),
-          h('span', {}, avg.toFixed(2)));
-      }));
+          h('span', {}, avg.toFixed(2)),
+        );
+      }),
+    );
     const verify = h('p', { class: 'fine verify' });
 
     const actions = [this.button('Done', () => this.play(), 'ghost')];
     if (this.again) actions.push(this.button('▶  Play again', () => this.again?.(), 'primary'));
     else if (role === 'online') actions.push(this.button('▶  Our room', () => this.backToRoom(), 'primary'));
     else if (this.rematch) actions.push(this.button('Rematch', () => this.rematch?.(), 'primary'));
-    this.hud.result(state, [words, scores, stats, verify].filter((node): node is HTMLElement => !!node), actions);
+    this.hud.result(
+      state,
+      [words, scores, stats, verify].filter((node): node is HTMLElement => !!node),
+      actions,
+    );
 
     if (role === 'online') {
       verify.textContent = 'Verifying dice…';
@@ -592,8 +863,17 @@ export class App {
     const me = playerId();
     node.replaceChildren(
       h('div', { class: 'ds-head' }, h('span', {}, 'Our scores'), h('span', {}, ''), h('span', {}, '🏆'), h('span', {}, '🎲')),
-      ...standings(group).map((s) => h('div', { class: 'ds-row' },
-        h('span', {}, s.pid === me ? `${s.name} (you)` : s.name), h('span', {}, ''), h('span', {}, String(s.wins)), h('span', {}, String(s.games)))));
+      ...standings(group).map((s) =>
+        h(
+          'div',
+          { class: 'ds-row' },
+          h('span', {}, s.pid === me ? `${s.name} (you)` : s.name),
+          h('span', {}, ''),
+          h('span', {}, String(s.wins)),
+          h('span', {}, String(s.games)),
+        ),
+      ),
+    );
   }
 
   /** Once an online game is over and the server has shown the seed, replay the game from it. */
@@ -608,8 +888,10 @@ export class App {
     const ok = await verifyGame(setup, commit, seed, salt, session.log, final, base).catch(() => false);
     const rolls = session.log.filter((a) => a.type === 'roll').length;
     node.classList.add(ok ? 'ok' : 'bad');
-    node.textContent = !ok ? '✖ The dice could not be verified against the seed locked before the game.'
-      : base ? `✔ Dice verified: the ${rolls} rolls since this phone connected again match the locked seed.`
+    node.textContent = !ok
+      ? '✖ The dice could not be verified against the seed locked before the game.'
+      : base
+        ? `✔ Dice verified: the ${rolls} rolls since this phone connected again match the locked seed.`
         : `✔ Dice verified: all ${rolls} rolls match the seed locked before the first roll.`;
   }
 
@@ -678,12 +960,20 @@ export class App {
         // No seat at this table. For a game with anyone that only means: another table.
         if (this.session || this.resuming) return this.missed();
         if (mode?.kind === 'anyone') {
-          return mode.tries < MATCH_TRIES ? void this.anyone(mode.format, mode.tries + 1) : this.error('Could not find a game. Please try again.');
+          return mode.tries < MATCH_TRIES
+            ? void this.anyone(mode.format, mode.tries + 1)
+            : this.error('Could not find a game. Please try again.');
         }
-        return this.error(mode?.kind === 'group' ? 'Your friends are in a game. Try again when it is over.' : 'That room is full, or its game has already started.');
+        return this.error(
+          mode?.kind === 'group'
+            ? 'Your friends are in a game. Try again when it is over.'
+            : 'That room is full, or its game has already started.',
+        );
       case 'gone':
         if (this.session || this.resuming) return this.missed();
-        return this.error(mode?.kind === 'group' ? 'This group could not be found. Try again in a moment.' : 'There is no room with that number.');
+        return this.error(
+          mode?.kind === 'group' ? 'This group could not be found. Try again in a moment.' : 'There is no room with that number.',
+        );
       case 'old':
         return this.error('Please update the app to play online.');
       case 'moved':
@@ -761,11 +1051,22 @@ export class App {
     this.leaveGame();
     this.show(
       h('h2', {}, reason === 'late' ? '🚪 The game went on without you' : '📶 Connection lost'),
-      h('p', { class: 'tag' }, reason === 'late' ? 'You were away for too long.' : 'This phone could not reach the game. Check your internet.'),
-      h('div', { class: 'row' },
+      h(
+        'p',
+        { class: 'tag' },
+        reason === 'late' ? 'You were away for too long.' : 'This phone could not reach the game. Check your internet.',
+      ),
+      h(
+        'div',
+        { class: 'row' },
         this.button('Menu', () => this.play(), 'ghost'),
-        again ? this.button('▶  Play again', again, 'primary')
-          : group ? this.button('▶  Our room', () => void this.openGroup(group), 'primary') : null));
+        again
+          ? this.button('▶  Play again', again, 'primary')
+          : group
+            ? this.button('▶  Our room', () => void this.openGroup(group), 'primary')
+            : null,
+      ),
+    );
   }
 
   /** The server describes the table's waiting room: on arriving, and whenever somebody comes or goes or the game is changed. */
@@ -827,7 +1128,9 @@ export class App {
       this.again = () => void this.anyone(format);
     }
     const seats: SeatInfo[] = msg.seats.map((s) => ({
-      seat: s.seat, name: cleanName(s.name), kind: s.kind === 'bot' ? 'bot' : 'human',
+      seat: s.seat,
+      name: cleanName(s.name),
+      kind: s.kind === 'bot' ? 'bot' : 'human',
       ...(s.kind === 'bot' ? { bot: asBot(s.bot), level: asLevel(s.level) } : {}),
       owner: s.seat === msg.you ? 'local' : s.kind === 'bot' ? 'bot' : 'remote',
       ...(s.link === 'lost' || s.link === 'cover' ? { link: s.link } : {}),
@@ -863,12 +1166,18 @@ export class App {
     }
     const face = (icon: string, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, icon), label);
     this.sheet('🌍 Finding players', () => this.friends(), [
-      h('div', { class: 'group seeking' },
-        h('div', { class: 'faces' },
+      h(
+        'div',
+        { class: 'group seeking' },
+        h(
+          'div',
+          { class: 'faces' },
           ...names.map((name) => face('🙂', name, 'here')),
-          ...Array.from({ length: Math.max(0, seats - names.length) }, () => face('❔', '…', 'wanted'))),
+          ...Array.from({ length: Math.max(0, seats - names.length) }, () => face('❔', '…', 'wanted')),
+        ),
         h('p', { class: 'tag' }, 'Looking for players…'),
-        clock),
+        clock,
+      ),
       h('p', { class: 'fine' }, '🤖 Computer players take the seats that stay empty.'),
     ]);
   }
@@ -893,9 +1202,13 @@ export class App {
     const name = this.name || 'Player';
     const lineup = shuffled(BOT_IDS);
     this.leaveGame();
-    this.startLocal(game, false, seatsFor(seats).map((seat, i): SeatInfo => (i === 0
-      ? { seat, name, kind: 'human', owner: 'local' }
-      : botSeat(seat, lineup[i - 1], MATCH_LEVEL))));
+    this.startLocal(
+      game,
+      false,
+      seatsFor(seats).map(
+        (seat, i): SeatInfo => (i === 0 ? { seat, name, kind: 'human', owner: 'local' } : botSeat(seat, lineup[i - 1], MATCH_LEVEL)),
+      ),
+    );
     this.again = () => void this.anyone(format);
   }
 
@@ -905,11 +1218,25 @@ export class App {
   private shareRow(text: string, link: string | null, code?: string): HTMLElement {
     const message = link ? `${text} ${link}` : text;
     const copy = link ?? code;
-    return h('div', { class: 'row share' },
+    return h(
+      'div',
+      { class: 'row share' },
       canShare && this.button('Share…', () => void share(TITLE, text, link)),
       h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: `https://wa.me/?text=${encodeURIComponent(message)}` }, 'WhatsApp'),
-      link && h('a', { class: 'btn', target: '_blank', rel: 'noopener', href: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}` }, 'Telegram'),
-      copy && this.button(link ? 'Copy link' : 'Copy code', () => void navigator.clipboard?.writeText(copy).then(() => this.flash('Copied'))));
+      link &&
+        h(
+          'a',
+          {
+            class: 'btn',
+            target: '_blank',
+            rel: 'noopener',
+            href: `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`,
+          },
+          'Telegram',
+        ),
+      copy &&
+        this.button(link ? 'Copy link' : 'Copy code', () => void navigator.clipboard?.writeText(copy).then(() => this.flash('Copied'))),
+    );
   }
 
   /**
@@ -934,91 +1261,162 @@ export class App {
     const set = (change: Partial<Settings>) => this.link?.send({ t: 'set', settings: { ...settings, ...change } });
 
     const invite = ours
-      ? h('div', { class: 'group' },
-        h('h3', {}, `👥 ${group ? this.groupName(group) : 'Our room'}`),
-        h('p', { class: 'fine left' }, waiting.length
-          ? 'Your friends come in from their own phones: Online, then this group. Call them:'
-          : 'Everyone is here.'),
-        waiting.length > 0 && group && this.shareRow(`Come and play ${TITLE}. I am in our room.`, groupLink(group.id)))
-      : h('div', { class: 'group' },
-        h('div', { class: 'code' }, ...code.split('').map((c) => h('span', {}, c))),
-        this.shareRow(`Play ${TITLE} with me. Room number: ${code}`, inviteLink(code), code));
+      ? h(
+          'div',
+          { class: 'group' },
+          h('h3', {}, `👥 ${group ? this.groupName(group) : 'Our room'}`),
+          h(
+            'p',
+            { class: 'fine left' },
+            waiting.length ? 'Your friends come in from their own phones: Online, then this group. Call them:' : 'Everyone is here.',
+          ),
+          waiting.length > 0 && group && this.shareRow(`Come and play ${TITLE}. I am in our room.`, groupLink(group.id)),
+        )
+      : h(
+          'div',
+          { class: 'group' },
+          h('div', { class: 'code' }, ...code.split('').map((c) => h('span', {}, c))),
+          this.shareRow(`Play ${TITLE} with me. Room number: ${code}`, inviteLink(code), code),
+        );
 
-    const people = h('div', { class: 'group' },
+    const people = h(
+      'div',
+      { class: 'group' },
       h('label', {}, 'In the room'),
-      ...names.map((name, i) => h('div', { class: 'seat-row', style: `--c:${SEAT_COLORS[colors[i] ?? 0]}` },
-        h('span', { class: 'dot' }),
-        h('span', { class: 'joined' }, i === lobby.you ? `${name} (you)` : name),
-        i === 0 && h('span', { class: 'blurb', title: 'Starts the game' }, '👑'))),
-      ...waiting.map((name) => h('div', { class: 'seat-row waiting' },
-        h('span', { class: 'dot' }), h('span', { class: 'blurb' }, `⏳ ${name}`))),
-      ...Array.from({ length: bots }, (_, k) => h('div', { class: 'seat-row', style: `--c:${SEAT_COLORS[colors[names.length + k] ?? 0]}` },
-        h('span', { class: 'dot' }),
-        h('span', { class: 'blurb' }, `Empty: 🤖 ${CAST[asBot(ROOM_BOTS[(names.length + k - 1) % ROOM_BOTS.length])].name} will play`))),
+      ...names.map((name, i) =>
+        h(
+          'div',
+          { class: 'seat-row', style: `--c:${SEAT_COLORS[colors[i] ?? 0]}` },
+          h('span', { class: 'dot' }),
+          h('span', { class: 'joined' }, i === lobby.you ? `${name} (you)` : name),
+          i === 0 && h('span', { class: 'blurb', title: 'Starts the game' }, '👑'),
+        ),
+      ),
+      ...waiting.map((name) =>
+        h('div', { class: 'seat-row waiting' }, h('span', { class: 'dot' }), h('span', { class: 'blurb' }, `⏳ ${name}`)),
+      ),
+      ...Array.from({ length: bots }, (_, k) =>
+        h(
+          'div',
+          { class: 'seat-row', style: `--c:${SEAT_COLORS[colors[names.length + k] ?? 0]}` },
+          h('span', { class: 'dot' }),
+          h('span', { class: 'blurb' }, `Empty: 🤖 ${CAST[asBot(ROOM_BOTS[(names.length + k - 1) % ROOM_BOTS.length])].name} will play`),
+        ),
+      ),
       owner && bots > 0 && h('label', {}, 'Level of the computer players'),
-      owner && bots > 0 && this.segmented<Level>(LEVEL_CHOICES, asLevel(settings.level), (level) => set({ level })));
+      owner && bots > 0 && this.segmented<Level>(LEVEL_CHOICES, asLevel(settings.level), (level) => set({ level })),
+    );
 
     const choices = owner
-      ? h('div', { class: 'group' },
-        h('label', {}, 'Players'),
-        this.segmented<number>(PLAYER_COUNTS, settings.count, (n) => {
-          if (n < least) return this.flash(ours ? 'The group has more players than that' : 'Too many players are already in the room');
-          set({ count: n, teams: settings.teams && canTeam(n) });
-        }),
-        h('label', {}, 'Game'),
-        this.modePicker(settings.mode, settings.count, (mode) => set({ mode })),
-        canTeam(settings.count) && h('label', { class: 'check' },
-          h('input', { type: 'checkbox', checked: settings.teams, onchange: (e: Event) => set({ teams: (e.target as HTMLInputElement).checked }) }),
-          teamLabel(settings.count)))
-      : h('p', { class: 'tag' }, `${MODES[settings.mode]?.name ?? ''}${settings.teams && canTeam(count) ? ' · Teams' : ''} · ${count} players`);
+      ? h(
+          'div',
+          { class: 'group' },
+          h('label', {}, 'Players'),
+          this.segmented<number>(PLAYER_COUNTS, settings.count, (n) => {
+            if (n < least) return this.flash(ours ? 'The group has more players than that' : 'Too many players are already in the room');
+            set({ count: n, teams: settings.teams && canTeam(n) });
+          }),
+          h('label', {}, 'Game'),
+          this.modePicker(settings.mode, settings.count, (mode) => set({ mode })),
+          canTeam(settings.count) &&
+            h(
+              'label',
+              { class: 'check' },
+              h('input', {
+                type: 'checkbox',
+                checked: settings.teams,
+                onchange: (e: Event) => set({ teams: (e.target as HTMLInputElement).checked }),
+              }),
+              teamLabel(settings.count),
+            ),
+        )
+      : h(
+          'p',
+          { class: 'tag' },
+          `${MODES[settings.mode]?.name ?? ''}${settings.teams && canTeam(count) ? ' · Teams' : ''} · ${count} players`,
+        );
 
     const start = () => {
       if (ours && names.length < 2) return this.flash('Wait for a friend to come in');
       this.link?.send({ t: 'start' });
     };
-    this.sheet(ours ? '👥 Our room' : owner ? '🌐 My room' : `Room ${code}`, () => this.friends(), [
-      invite,
-      people,
-      choices,
-      !owner && h('div', { class: 'spinner' }),
-      !owner && h('p', { class: 'fine' }, `Waiting for ${names[0] ?? 'your friend'} to start…`),
-    ], owner ? this.button('▶  Play', start, 'primary big') : undefined);
+    this.sheet(
+      ours ? '👥 Our room' : owner ? '🌐 My room' : `Room ${code}`,
+      () => this.friends(),
+      [
+        invite,
+        people,
+        choices,
+        !owner && h('div', { class: 'spinner' }),
+        !owner && h('p', { class: 'fine' }, `Waiting for ${names[0] ?? 'your friend'} to start…`),
+      ],
+      owner ? this.button('▶  Play', start, 'primary big') : undefined,
+    );
   }
 
   /** Play online: with anyone, with the same friends as before, or in a room made or joined with a number. */
   private friends(prefill = ''): void {
     this.leaveGame();
     if (!SERVER) {
-      return this.sheet('🌐 Online', () => this.play(), [h('p', { class: 'tag' }, 'Playing online is not switched on in this version of the app.')]);
+      return this.sheet('🌐 Online', () => this.play(), [
+        h('p', { class: 'tag' }, 'Playing online is not switched on in this version of the app.'),
+      ]);
     }
     const code = h('input', {
-      class: 'input code-input', placeholder: '0'.repeat(CODE_LENGTH), maxlength: CODE_LENGTH, value: prefill,
-      inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Room number', oninput: () => (code.value = cleanCode(code.value)),
+      class: 'input code-input',
+      placeholder: '0'.repeat(CODE_LENGTH),
+      maxlength: CODE_LENGTH,
+      value: prefill,
+      inputmode: 'numeric',
+      autocomplete: 'off',
+      'aria-label': 'Room number',
+      oninput: () => (code.value = cleanCode(code.value)),
     });
-    const joining = h('div', { class: 'group' },
+    const joining = h(
+      'div',
+      { class: 'group' },
       h('h3', {}, '🔢 Join a room'),
       h('p', { class: 'fine left' }, 'Type the number your friend sent you.'),
       code,
-      this.button('Join', () => {
-        const number = cleanCode(code.value);
-        if (number.length !== CODE_LENGTH) return this.flash(`The room number has ${CODE_LENGTH} digits`);
-        void this.enter(`room/${number}`, { kind: 'room' }, `Joining ${number}…`);
-      }, prefill ? 'primary' : ''));
-    const starting = h('div', { class: 'group' },
+      this.button(
+        'Join',
+        () => {
+          const number = cleanCode(code.value);
+          if (number.length !== CODE_LENGTH) return this.flash(`The room number has ${CODE_LENGTH} digits`);
+          void this.enter(`room/${number}`, { kind: 'room' }, `Joining ${number}…`);
+        },
+        prefill ? 'primary' : '',
+      ),
+    );
+    const starting = h(
+      'div',
+      { class: 'group' },
       h('h3', {}, '🏠 Make a room'),
       h('p', { class: 'fine left' }, 'You get a number to send to your friends.'),
-      this.button('Make a room', () => void this.enter('room', { kind: 'room' }, 'Making your room…')));
-    const anyone = h('div', { class: 'group' },
+      this.button('Make a room', () => void this.enter('room', { kind: 'room' }, 'Making your room…')),
+    );
+    const anyone = h(
+      'div',
+      { class: 'group' },
       h('h3', {}, '🌍 Play with anyone'),
       h('p', { class: 'fine left' }, 'We find other players for you.'),
-      h('div', { class: 'row' },
+      h(
+        'div',
+        { class: 'row' },
         this.button('👤👤  2', () => void this.anyone('duel'), prefill ? '' : 'primary big'),
-        this.button('👥👥  4', () => void this.anyone('table'), prefill ? '' : 'primary big')));
+        this.button('👥👥  4', () => void this.anyone('table'), prefill ? '' : 'primary big'),
+      ),
+    );
     // The people played with before: one tap opens their room again, with no number to pass round.
     const saved = groups();
-    const again = saved.length > 0 && h('div', { class: 'group' },
-      h('h3', {}, '⭐ Same friends again'),
-      ...saved.slice(0, 4).map((group) => this.groupCard(group, () => this.friends())));
+    const again =
+      saved.length > 0 &&
+      h(
+        'div',
+        { class: 'group' },
+        h('h3', {}, '⭐ Same friends again'),
+        ...saved.slice(0, 4).map((group) => this.groupCard(group, () => this.friends())),
+      );
     // Someone who arrived by an invitation link is here to join.
     this.sheet('🌐 Online', () => this.play(), [
       ...(prefill ? [joining, anyone, again, starting] : [anyone, again, starting, joining]),
@@ -1030,7 +1428,10 @@ export class App {
   /** The others in a group, by name: what the group is called on this phone. */
   private groupName(group: Group): string {
     const me = playerId();
-    return group.members.filter((m) => m.pid !== me).map((m) => m.name).join(', ');
+    return group.members
+      .filter((m) => m.pid !== me)
+      .map((m) => m.name)
+      .join(', ');
   }
 
   /** A saved group as a row: tap it to open the group's room, or the cup to see the scores. */
@@ -1038,18 +1439,35 @@ export class App {
     const games = gamesOf(group);
     const leader = standings(group)[0];
     const leading = leader.pid === playerId() ? 'You' : leader.name;
-    return h('div', { class: 'group-card' },
-      h('button', { class: 'bot-pick wide', onclick: () => {
-        sfx.click();
-        void this.openGroup(group);
-      } },
-      h('span', { class: 'face' }, '👥'),
-      h('span', {}, h('b', {}, this.groupName(group)), h('i', {}, games ? `🎲 ${games}   🏆 ${leading} ${leader.wins}` : 'No games yet')),
-      h('span', { class: 'go' }, '▶')),
-      h('button', { class: 'btn', 'aria-label': 'Scores', onclick: () => {
-        sfx.click();
-        this.groupSheet(group, back);
-      } }, '🏆'));
+    return h(
+      'div',
+      { class: 'group-card' },
+      h(
+        'button',
+        {
+          class: 'bot-pick wide',
+          onclick: () => {
+            sfx.click();
+            void this.openGroup(group);
+          },
+        },
+        h('span', { class: 'face' }, '👥'),
+        h('span', {}, h('b', {}, this.groupName(group)), h('i', {}, games ? `🎲 ${games}   🏆 ${leading} ${leader.wins}` : 'No games yet')),
+        h('span', { class: 'go' }, '▶'),
+      ),
+      h(
+        'button',
+        {
+          class: 'btn',
+          'aria-label': 'Scores',
+          onclick: () => {
+            sfx.click();
+            this.groupSheet(group, back);
+          },
+        },
+        '🏆',
+      ),
+    );
   }
 
   /** A group's scoreboard: who has won how often, to show around or to settle an argument. */
@@ -1063,30 +1481,53 @@ export class App {
       `🏆 ${TITLE}: our scores after ${games} ${games === 1 ? 'game' : 'games'}`,
       ...table.map((s) => `${medal(s.wins) || '▫️'} ${s.name}: ${s.wins}`),
     ].join('\n');
-    const forget = () => this.show(
-      h('h2', {}, 'Forget this group?'),
-      h('p', { class: 'fine' }, 'Its scores are removed from this phone.'),
-      h('div', { class: 'row' },
-        this.button('Keep', () => this.groupSheet(group, back), 'ghost'),
-        this.button('Forget', () => {
-          removeGroup(group.id);
-          back();
-        }, 'primary')));
-    this.sheet(`👥 ${this.groupName(group)}`, back, [
-      h('div', { class: 'group' },
-        h('div', { class: 'score-row head' }, h('span', {}), h('span', {}), h('span', {}, '🏆'), h('span', {}, '🎲')),
-        ...table.map((s) => h('div', { class: `score-row ${s.pid === me ? 'me' : ''}` },
-          h('span', {}, games ? medal(s.wins) : ''),
-          h('span', { class: 'rname' }, s.pid === me ? `${s.name} (you)` : s.name),
-          h('b', {}, String(s.wins)),
-          h('span', {}, String(s.games)))),
-        h('p', { class: 'fine left' }, '🏆 games won    🎲 games played')),
-      games > 0 && this.button('📣 Show the scores to friends', () => {
-        if (canShare) void share(TITLE, text, null);
-        else void navigator.clipboard?.writeText(text).then(() => this.flash('Copied'));
-      }),
-      this.button('Forget this group', forget, 'ghost'),
-    ], this.button('▶  Play', () => void this.openGroup(group), 'primary big'));
+    const forget = () =>
+      this.show(
+        h('h2', {}, 'Forget this group?'),
+        h('p', { class: 'fine' }, 'Its scores are removed from this phone.'),
+        h(
+          'div',
+          { class: 'row' },
+          this.button('Keep', () => this.groupSheet(group, back), 'ghost'),
+          this.button(
+            'Forget',
+            () => {
+              removeGroup(group.id);
+              back();
+            },
+            'primary',
+          ),
+        ),
+      );
+    this.sheet(
+      `👥 ${this.groupName(group)}`,
+      back,
+      [
+        h(
+          'div',
+          { class: 'group' },
+          h('div', { class: 'score-row head' }, h('span', {}), h('span', {}), h('span', {}, '🏆'), h('span', {}, '🎲')),
+          ...table.map((s) =>
+            h(
+              'div',
+              { class: `score-row ${s.pid === me ? 'me' : ''}` },
+              h('span', {}, games ? medal(s.wins) : ''),
+              h('span', { class: 'rname' }, s.pid === me ? `${s.name} (you)` : s.name),
+              h('b', {}, String(s.wins)),
+              h('span', {}, String(s.games)),
+            ),
+          ),
+          h('p', { class: 'fine left' }, '🏆 games won    🎲 games played'),
+        ),
+        games > 0 &&
+          this.button('📣 Show the scores to friends', () => {
+            if (canShare) void share(TITLE, text, null);
+            else void navigator.clipboard?.writeText(text).then(() => this.flash('Copied'));
+          }),
+        this.button('Forget this group', forget, 'ghost'),
+      ],
+      this.button('▶  Play', () => void this.openGroup(group), 'primary big'),
+    );
   }
 
   /** Go to a saved group's own room on the server. Whoever is there first chooses the game; the others find them there. */
@@ -1098,7 +1539,11 @@ export class App {
 
   private error(message: string): void {
     this.leaveGame();
-    this.show(h('h2', {}, 'Something went wrong'), h('p', { class: 'tag' }, message), this.button('Back to menu', () => this.play(), 'primary'));
+    this.show(
+      h('h2', {}, 'Something went wrong'),
+      h('p', { class: 'tag' }, message),
+      this.button('Back to menu', () => this.play(), 'primary'),
+    );
   }
 
   private flash(text: string): void {

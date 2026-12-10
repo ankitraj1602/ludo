@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { LAYOUT, absIndex, armsFor, spot, type Arms } from './board';
+import { type Arms, absIndex, armsFor, LAYOUT, spot } from './board';
 import {
-  DASH_STEPS, MODES, act, applyRoll, canTeam, createGame, currentPlayer, drawsSince, homeCount, isBlocked, isOut, playerAt,
-  reseed, seatsFor, standings,
-  type GameState, type ModeId, type Rules,
+  act,
+  applyRoll,
+  canTeam,
+  createGame,
+  currentPlayer,
+  DASH_STEPS,
+  drawsSince,
+  type GameState,
+  homeCount,
+  isBlocked,
+  isOut,
+  MODES,
+  type ModeId,
+  playerAt,
+  type Rules,
+  reseed,
+  seatsFor,
+  standings,
 } from './game';
 
 const HOME = LAYOUT[4].home;
@@ -29,10 +44,32 @@ describe('board geometry', () => {
     expect(L.home).toBe(56);
     expect([...L.safe].sort((a, b) => a - b)).toEqual([0, 8, 13, 21, 26, 34, 39, 47]);
     expect(L.track.slice(0, 13).map(cell)).toEqual([
-      [1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0], [7, 0], [8, 0],
+      [1, 6],
+      [2, 6],
+      [3, 6],
+      [4, 6],
+      [5, 6],
+      [6, 5],
+      [6, 4],
+      [6, 3],
+      [6, 2],
+      [6, 1],
+      [6, 0],
+      [7, 0],
+      [8, 0],
     ]);
-    expect(L.column.map((c) => cell(c[4]))).toEqual([[5, 7], [7, 5], [9, 7], [7, 9]]);
-    expect(L.yard.map((p) => [Math.round(p.x * 10), Math.round(p.z * 10)])).toEqual([[-45, -45], [45, -45], [45, 45], [-45, 45]]);
+    expect(L.column.map((c) => cell(c[4]))).toEqual([
+      [5, 7],
+      [7, 5],
+      [9, 7],
+      [7, 9],
+    ]);
+    expect(L.yard.map((p) => [Math.round(p.x * 10), Math.round(p.z * 10)])).toEqual([
+      [-45, -45],
+      [45, -45],
+      [45, 45],
+      [-45, 45],
+    ]);
   });
 
   it('has a closed loop of distinct track squares on every board', () => {
@@ -374,7 +411,10 @@ describe('leaving', () => {
     expect(currentPlayer(r.state).seat).toBe(2);
     expect(r.state.phase).toBe('roll');
     expect(r.state.legal).toEqual([]);
-    expect(r.events).toEqual([{ type: 'leave', seat: 1 }, { type: 'turn', seat: 2, extra: false }]);
+    expect(r.events).toEqual([
+      { type: 'leave', seat: 1 },
+      { type: 'turn', seat: 2, extra: false },
+    ]);
   });
 
   it('leaves the turn alone when somebody else leaves', () => {
@@ -391,7 +431,10 @@ describe('leaving', () => {
     const two = leave(fresh([0, 2]), 0);
     expect(two.state.phase).toBe('over');
     expect(two.state.winners).toEqual([2]);
-    expect(two.events).toEqual([{ type: 'leave', seat: 0 }, { type: 'win', seats: [2] }]);
+    expect(two.events).toEqual([
+      { type: 'leave', seat: 0 },
+      { type: 'win', seats: [2] },
+    ]);
 
     let s = fresh(seatsFor(4));
     s = leave(s, 0).state;

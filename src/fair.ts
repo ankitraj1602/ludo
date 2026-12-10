@@ -6,7 +6,7 @@
 // every player's device re-plays the whole game from that seed. If any roll had
 // been altered, the replay would not reproduce the final board.
 
-import { act, createGame, reseed, type Action, type GameState, type ModeId } from './engine/game';
+import { type Action, act, createGame, type GameState, type ModeId, reseed } from './engine/game';
 
 export interface FairSecret {
   seed: number;
@@ -53,7 +53,13 @@ export interface Base {
  * game moved to another phone, replays from the position it was given then.
  */
 export async function verifyGame(
-  setup: Setup, commit: string, seed: number, salt: string, log: Action[], final: GameState, base?: Base | null,
+  setup: Setup,
+  commit: string,
+  seed: number,
+  salt: string,
+  log: Action[],
+  final: GameState,
+  base?: Base | null,
 ): Promise<boolean> {
   if ((await commitment(seed, salt)) !== commit) return false;
   let s = base ? reseed(base.state, seed, base.drawn) : createGame({ ...setup, seed });

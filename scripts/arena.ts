@@ -17,14 +17,21 @@
 // Seats are rotated game by game, so turn order cannot explain a result.
 
 import {
-  BALANCED, Bot, LEVEL_IDS, LEVELS, balancedValues, boardValues, characterOf, searchMove, type Character, type Level,
+  BALANCED,
+  Bot,
+  balancedValues,
+  boardValues,
+  type Character,
+  characterOf,
+  LEVEL_IDS,
+  LEVELS,
+  type Level,
+  searchMove,
 } from '../src/ai/bots';
 import { BOT_IDS } from '../src/ai/cast';
 import { winChances } from '../src/ai/features';
-import {
-  MODES, act, createGame, seatsFor, type GameEvent, type GameOptions, type GameState, type ModeId,
-} from '../src/engine/game';
-import { randomMove, sparMove, yardstickMove, type SparStyle } from './sparring';
+import { act, createGame, type GameEvent, type GameOptions, type GameState, MODES, type ModeId, seatsFor } from '../src/engine/game';
+import { randomMove, type SparStyle, sparMove, yardstickMove } from './sparring';
 
 /** One player at an arena table. */
 export interface Player {
@@ -35,25 +42,34 @@ export interface Player {
 /** Seats a fresh player for one game. */
 export type Maker = (seat: number, rand: () => number) => Player;
 
-const simple = (choose: (s: GameState, rand: () => number) => number): Maker =>
+const simple =
+  (choose: (s: GameState, rand: () => number) => number): Maker =>
   (_seat, rand) => ({ move: (s) => choose(s, rand) });
 
 /** A bot with the given character, playing as it does in the game: with its grudges and its plans. */
-export const withCharacter = (c: Character): Maker => (seat, rand) => new Bot(c, seat, rand);
+export const withCharacter =
+  (c: Character): Maker =>
+  (seat, rand) =>
+    new Bot(c, seat, rand);
 
 /** The arena name of a member of the cast at a level. */
 const castName = (id: string, level: Level): string => (level === 'pro' ? id : `${id}:${level}`);
 
 export const MAKERS: Record<string, Maker> = {
   // The bots that ship in the game, at every level.
-  ...Object.fromEntries(BOT_IDS.flatMap((id) => LEVEL_IDS.map(
-    (level): [string, Maker] => [castName(id, level), (seat, rand) => new Bot(characterOf(id, level), seat, rand)],
-  ))),
+  ...Object.fromEntries(
+    BOT_IDS.flatMap((id) =>
+      LEVEL_IDS.map((level): [string, Maker] => [castName(id, level), (seat, rand) => new Bot(characterOf(id, level), seat, rand)]),
+    ),
+  ),
   // Fixed sparring partners.
   random: simple(randomMove),
-  ...Object.fromEntries((['hunter', 'guard', 'racer', 'plain'] as SparStyle[]).map(
-    (style): [string, Maker] => [style, simple((s, rand) => sparMove(s, style, rand))],
-  )),
+  ...Object.fromEntries(
+    (['hunter', 'guard', 'racer', 'plain'] as SparStyle[]).map((style): [string, Maker] => [
+      style,
+      simple((s, rand) => sparMove(s, style, rand)),
+    ]),
+  ),
   yardstick: simple((s) => yardstickMove(s)),
   // Always the best-rated move of the balanced evaluation, one roll ahead and two.
   sharp: simple((s) => searchMove(s, 1, balancedValues)),
@@ -61,9 +77,12 @@ export const MAKERS: Record<string, Maker> = {
   // Chooses moves with the win-chance model alone.
   model: simple((s) => searchMove(s, 0, (state) => winChances(state))),
   // Each Pro character with its table sense and its plans switched off, to measure what they add.
-  ...Object.fromEntries(BOT_IDS.map((id): [string, Maker] => [
-    `${id}-flat`, (seat, rand) => new Bot({ ...characterOf(id, 'pro'), pressure: 0, nerve: 0, grudge: 0, commit: 0 }, seat, rand),
-  ])),
+  ...Object.fromEntries(
+    BOT_IDS.map((id): [string, Maker] => [
+      `${id}-flat`,
+      (seat, rand) => new Bot({ ...characterOf(id, 'pro'), pressure: 0, nerve: 0, grudge: 0, commit: 0 }, seat, rand),
+    ]),
+  ),
   greedy: simple((s) => searchMove(s, 0, boardValues(BALANCED))),
 };
 
@@ -190,16 +209,22 @@ export class Drama {
   get mean() {
     const n = Math.max(1, this.games);
     return {
-      turns: this.sum.turns / n, captures: this.sum.captures / n, leadChanges: this.sum.leadChanges / n,
-      decidedAt: this.sum.decidedAt / n, winnerAt75: this.sum.winnerAt75 / n, comeback: this.sum.comeback / n,
+      turns: this.sum.turns / n,
+      captures: this.sum.captures / n,
+      leadChanges: this.sum.leadChanges / n,
+      decidedAt: this.sum.decidedAt / n,
+      winnerAt75: this.sum.winnerAt75 / n,
+      comeback: this.sum.comeback / n,
     };
   }
 
   toString(): string {
     const m = this.mean;
-    return `${m.turns.toFixed(0)} turns, ${m.captures.toFixed(1)} captures, ${m.leadChanges.toFixed(1)} lead changes, ` +
+    return (
+      `${m.turns.toFixed(0)} turns, ${m.captures.toFixed(1)} captures, ${m.leadChanges.toFixed(1)} lead changes, ` +
       `decided ${(m.decidedAt * 100).toFixed(0)}% through, winner's chance at the three-quarter mark ${(m.winnerAt75 * 100).toFixed(0)}%, ` +
-      `comebacks ${(m.comeback * 100).toFixed(0)}%`;
+      `comebacks ${(m.comeback * 100).toFixed(0)}%`
+    );
   }
 }
 
@@ -224,7 +249,10 @@ export function table(names: string[], games: number, setup: Setup, drama?: Dram
   const wins = names.map(() => 0);
   for (let g = 0; g < games; g++) {
     const order = names.map((_, i) => (i + g) % names.length);
-    const { winners, story } = playGame(order.map((k) => MAKERS[names[k]]), { ...setup, seed: setup.seed + g });
+    const { winners, story } = playGame(
+      order.map((k) => MAKERS[names[k]]),
+      { ...setup, seed: setup.seed + g },
+    );
     for (const w of winners) wins[order[w]]++;
     drama?.add(story);
   }
@@ -251,10 +279,12 @@ const pct = (s: Score) => `${(s.rate * 100).toFixed(1).padStart(5)}% ±${(s.marg
 
 export function parseRules(text: string | undefined): GameOptions['rules'] {
   if (!text) return undefined;
-  return Object.fromEntries(text.split(',').map((part) => {
-    const [key, value] = part.split('=');
-    return [key, value === 'true' ? true : value === 'false' ? false : Number(value)];
-  }));
+  return Object.fromEntries(
+    text.split(',').map((part) => {
+      const [key, value] = part.split('=');
+      return [key, value === 'true' ? true : value === 'false' ? false : Number(value)];
+    }),
+  );
 }
 
 function maker(name: string): Maker {
@@ -283,7 +313,9 @@ function main(): void {
   if (!LEVELS[level]) throw new Error(`unknown level "${level}"`);
   const hosts = flag('hosts')?.split(',') ?? BOT_IDS.map((id) => castName(id, level));
   const [command = 'ladder', ...names] = args;
-  console.log(`mode=${mode}  games=${games}${setup.teams ? '  teams' : ''}${setup.rules ? `  rules=${JSON.stringify(setup.rules)}` : ''}\n`);
+  console.log(
+    `mode=${mode}  games=${games}${setup.teams ? '  teams' : ''}${setup.rules ? `  rules=${JSON.stringify(setup.rules)}` : ''}\n`,
+  );
 
   if (command === 'table') {
     const list = names[0].split(',');
@@ -304,9 +336,10 @@ function main(): void {
     return;
   }
 
-  const pairs: [string, string][] = command === 'duel'
-    ? [[names[0], names[1]]]
-    : ['random', 'yardstick'].flatMap((rival) => BOT_IDS.map((id): [string, string] => [castName(id, level), rival]));
+  const pairs: [string, string][] =
+    command === 'duel'
+      ? [[names[0], names[1]]]
+      : ['random', 'yardstick'].flatMap((rival) => BOT_IDS.map((id): [string, string] => [castName(id, level), rival]));
   console.log('pairing'.padEnd(22), ...sizes.map((n) => `${n} players`.padEnd(15)), 'teams 2v2');
   for (const [an, bn] of pairs) {
     const cells = sizes.map((n) => pct(duel(maker(an), maker(bn), n, games, { ...setup, teams: false })).padEnd(15));

@@ -9,10 +9,7 @@
   // For node:crypto, whose hash can be asked for without waiting.
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": {
-    "bindings": [
-      { "name": "TABLE", "class_name": "TableRoom" },
-      { "name": "MATCH", "class_name": "Matchmaker" }
-    ]
+    "bindings": [{ "name": "TABLE", "class_name": "TableRoom" }, { "name": "MATCH", "class_name": "Matchmaker" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom", "Matchmaker"] }],
   "d1_databases": [

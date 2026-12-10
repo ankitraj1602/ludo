@@ -1,0 +1,49 @@
+// Biome: the formatter and the linter. `npm run lint` checks, `npm run format` fixes what can be fixed
+// by machine, and every push is checked (.github/workflows/ci.yml).
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    // Not the Android project, and not the two files a script writes (see README, "Bot lab").
+    "includes": [
+      "src/**",
+      "server/**",
+      "scripts/**",
+      "*.ts",
+      "*.json",
+      "*.jsonc",
+      "index.html",
+      "!src/ai/weights.ts",
+      "!src/ai/tuned.ts",
+      "!package-lock.json"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 140 },
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "nursery": {
+        // A promise nobody waits for hides its error. Where that is meant, the code says `void`.
+        "noFloatingPromises": "error"
+      },
+      "style": {
+        // `value!` is used where the line above has just made sure. Narrowing every one by hand is a job of its own.
+        "noNonNullAssertion": "off"
+      },
+      "correctness": {
+        // `return this.show(...)` as the last word of a branch is this code's idiom, whatever `show` returns.
+        "noVoidTypeReturn": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      // The stylesheet is ordered by screen, not by how specific a selector is.
+      "includes": ["**/*.css"],
+      "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
+    }
+  ]
+}
