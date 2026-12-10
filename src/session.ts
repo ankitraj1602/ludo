@@ -126,7 +126,7 @@ export class Session {
       });
     } else if (msg.t === 'link') {
       const info = this.seats.find((s) => s.seat === msg.seat);
-      if (!info || info.kind !== 'human') return;
+      if (info?.kind !== 'human') return;
       if (msg.link === 'lost' || msg.link === 'cover') info.link = msg.link;
       else delete info.link;
       this.hud.setLink(info.seat, info.link ?? 'ok');
@@ -220,7 +220,7 @@ export class Session {
 
   private onEvent(e: GameEvent): void {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
-    if (e.type === 'roll') (this.rolls[e.seat] ??= []).push(e.value);
+    if (e.type === 'roll') this.rolls[e.seat] = [...(this.rolls[e.seat] ?? []), e.value];
     else if (e.type === 'turn') this.hud.setTurn(e.seat);
     else if (e.type === 'leave') {
       this.hud.setLeft(e.seat);
@@ -289,7 +289,10 @@ export class Session {
     const info = this.seats.find((x) => x.seat === seat)!;
     // A seated bot keeps its memory, and its plan, for the whole game.
     let bot = this.bots.get(seat);
-    if (!bot) this.bots.set(seat, (bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat)));
+    if (!bot) {
+      bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat);
+      this.bots.set(seat, bot);
+    }
     const choice = bot.choose(s);
     const tell = bot.tell();
     if (tell) this.emote(seat, tell);

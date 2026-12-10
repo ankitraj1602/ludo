@@ -322,7 +322,7 @@ function main(): void {
     list.forEach(maker);
     const drama = new Drama();
     const shares = table(list, games, setup, drama);
-    list.forEach((name, i) => console.log(`${name.padEnd(12)} wins ${pct(shares[i])}`));
+    for (const [i, name] of list.entries()) console.log(`${name.padEnd(12)} wins ${pct(shares[i])}`);
     console.log(`\n${drama}`);
     return;
   }

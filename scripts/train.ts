@@ -251,6 +251,7 @@ function train(key: string, scale: number): number[] {
     }
     // The last tenth of the games is held back to test the model on play it has not seen.
     const cut = Math.floor(data.size * 0.9);
+    // biome-ignore lint/suspicious/noFocusedTests: this `fit` fits a model to data; it is not a test
     weights = fit(data, 0, cut, weights, rand, arms);
     pool = Array.from(weights);
     const r = measure(data, cut, data.size, weights);

@@ -241,7 +241,8 @@ export class BoardView {
       add(tileGeo, seat >= 0 ? seatMats[seat] : ivory, W(square, 0.07), square.angle);
       if (L.safe.has(abs)) add(starGeo, seat >= 0 ? lightStar : darkStar, W(square, 0.146));
     });
-    L.column.forEach((squares, seat) => squares.forEach((square) => add(tileGeo, seatMats[seat], W(square, 0.07), square.angle)));
+    for (const [seat, squares] of L.column.entries())
+      for (const square of squares) add(tileGeo, seatMats[seat], W(square, 0.07), square.angle);
 
     const yardGeo = round ? new THREE.CylinderGeometry(2.05, 2.05, 0.2, 48) : new RoundedBoxGeometry(5.72, 0.2, 5.72, 4, 0.1);
     const panelGeo = round ? new THREE.CylinderGeometry(1.64, 1.64, 0.05, 48) : new RoundedBoxGeometry(4.5, 0.05, 4.5, 3, 0.02);
@@ -728,7 +729,9 @@ export class BoardView {
         // The player's tokens shrink away and the yard goes grey.
         const mine = this.tokens[e.seat].filter((t) => t.visible);
         const sizes = mine.map((t) => t.scale.x);
-        await this.tween(420, (k) => mine.forEach((t, i) => t.scale.setScalar(Math.max(sizes[i] * (1 - k), 0.001))));
+        await this.tween(420, (k) => {
+          for (const [i, t] of mine.entries()) t.scale.setScalar(Math.max(sizes[i] * (1 - k), 0.001));
+        });
         this.active.delete(e.seat);
         for (const t of mine) t.visible = false;
         this.yardMats[e.seat]?.color.set(LEFT_COLOR);

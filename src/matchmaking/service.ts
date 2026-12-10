@@ -76,7 +76,7 @@ export function join(queue: Queue | null, req: JoinRequest, now: number, t: Tuni
   let lobby = q.lobby;
 
   // A retried request gets the answer it got before, as long as that lobby is still there.
-  if (lobby && lobby.members.includes(req.peer) && req.dead !== lobby.id && now < lobby.closes) {
+  if (lobby?.members.includes(req.peer) && req.dead !== lobby.id && now < lobby.closes) {
     return { next: q, result: replyFor(lobby, req.peer, now) };
   }
 

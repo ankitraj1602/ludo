@@ -65,7 +65,10 @@ async function simulate(format: FormatId, perMinute: number, players: number, ab
     const reply = await service.join({ v: PROTOCOL, format, peer: `player${String(n).padStart(10, '0')}`, ...(dead ? { dead } : {}) });
     if (!reply.ok) throw new Error(reply.error);
     let table = tables.get(reply.lobby);
-    if (!table) tables.set(reply.lobby, (table = { startsAt: clock.now + reply.waitMs, started: false, people: 0, seats: reply.seats }));
+    if (!table) {
+      table = { startsAt: clock.now + reply.waitMs, started: false, people: 0, seats: reply.seats };
+      tables.set(reply.lobby, table);
+    }
     const at = table;
     const connected = clock.now + between(CONNECT_MS);
     later(connected, async () => {

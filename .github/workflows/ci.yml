@@ -1,0 +1,62 @@
+# Runs on every push to main and on every pull request. Nothing reaches players that has not passed here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The checks only read the code.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the run for the older one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+
+  server:
+    name: Whole games against the server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run server:db
+      - name: Start the game server
+        run: |
+          npm run server -- --port 8787 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl --silent --fail http://localhost:8787/health > /dev/null && exit 0
+            sleep 1
+          done
+          echo "The server did not start:"
+          cat server.log
+          exit 1
+      - run: npm run server:test
+      - name: Show the server's log
+        if: always()
+        run: cat server.log

@@ -180,6 +180,6 @@ export function winChances(s: GameState, weights: number[] | undefined = MODEL[m
   const exp = strengths.map((v) => Math.exp(v - top));
   const total = exp.reduce((a, b) => a + b, 0);
   const out = new Array<number>(s.players.length);
-  sides.forEach((members, side) => members.forEach((m) => (out[m] = exp[side] / total)));
+  for (const [side, members] of sides.entries()) for (const m of members) out[m] = exp[side] / total;
   return out;
 }

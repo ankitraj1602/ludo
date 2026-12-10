@@ -54,15 +54,21 @@ function noise(dur: number, gain = 0.06, delay = 0): void {
 
 export const sfx = {
   tick: (step = 0) => tone(520 + (step % 8) * 28, 0.06, 'triangle', 0.05),
-  roll: () => [0, 0.09, 0.2, 0.33].forEach((d) => noise(0.07, 0.07, d)),
+  roll: () => {
+    for (const d of [0, 0.09, 0.2, 0.33]) noise(0.07, 0.07, d);
+  },
   land: (value: number) => tone(value === 6 ? 880 : 300 + value * 40, 0.14, 'sine', 0.07),
   capture: () => {
     tone(520, 0.3, 'sawtooth', 0.06, 0, 90);
     noise(0.18, 0.08);
   },
-  home: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, 'triangle', 0.07, i * 0.07)),
+  home: () => {
+    for (const [i, f] of [523, 659, 784, 1047].entries()) tone(f, 0.18, 'triangle', 0.07, i * 0.07);
+  },
   power: () => tone(400, 0.25, 'square', 0.04, 0, 1200),
-  win: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.28, 'triangle', 0.08, i * 0.13)),
+  win: () => {
+    for (const [i, f] of [523, 659, 784, 1047, 784, 1047, 1319].entries()) tone(f, 0.28, 'triangle', 0.08, i * 0.13);
+  },
   click: () => tone(700, 0.04, 'sine', 0.04),
   isMuted: () => muted,
   setMuted(value: boolean) {
