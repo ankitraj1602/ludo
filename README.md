@@ -38,6 +38,14 @@ npm run snakesim    # rolls and minutes per game on each board, for two to six p
 
 At the time of writing a four-player game is about 77 rolls on the big board (105 for the slowest tenth of games) and 27 on the small one (36).
 
+Many squares carry a drawing, and the drawings tell the game's old lesson without a word. A ladder stands on something good and leads to what it brings: a child studying, then a graduate's cap; a seedling, then a tree in fruit. A snake's head lies on a bad habit and its tail on what that costs: oversleeping, then the bus driving off; too many sweets, then a toothache. A few plain squares have a drawing just to be looked at. The number of a square stays in its corner, clear of the drawing.
+
+- A tap on a square, at any time other than when it is your turn to roll, brings up its drawing large, with both ends of the ladder or snake that touches it, and lights those squares up on the board.
+- When a pawn comes to rest on a square its drawing jumps up, and a ladder climbed or a snake slid down is told at the top of the screen in the two drawings and the two numbers.
+- The snakes look from side to side while they wait, and stir when a pawn lands on their head.
+
+The drawings are the SVG files in `src/view/art/`, one each; `src/view/art.ts` says which square gets which and names them, and `design/board-art-preview.html` shows them all on one sheet (open it through `npm run dev`, at `/design/board-art-preview.html`). A new drawing needs its file, its name in `art.ts`, and nothing else; a test fails if the two disagree.
+
 The percentage beside each player is their chance of winning, worked out exactly from the position: the pawns do nothing to each other, so each player's race is its own (`snakesChances`). Medals and the record against the computer are for Ludo only. A game of Snakes & Ladders among friends counts on their group's scoreboard like any other.
 
 ## Run it
@@ -207,7 +215,7 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/engine/` | The rules of both games: Ludo (`game.ts`, `board.ts`) and Snakes & Ladders (`snakes.ts`), each pure and deterministic, `(state, action) -> (state, events)`; the dice generator they share (`rng.ts`); and `play.ts`, through which everything that does not care which game it is goes. |
 | `src/ai/` | The cast, their characters at each level, the look-ahead search and the win-chance model. |
 | `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking and Snakes & Ladders simulations and the end-to-end server test. Not shipped in the app. |
-| `src/view/` | three.js boards (`climb.ts` builds the Snakes & Ladders one), tokens, dice, animation, sound. |
+| `src/view/` | three.js boards (`climb.ts` builds the Snakes & Ladders one, `art.ts` and `art/` hold the drawings on its squares), tokens, dice, animation, sound. |
 | `src/table/` | A table on the game server: the messages (`protocol.ts`) and the logic that seats people, runs the game and its computer players, and decides what happens when someone goes (`table.ts`). No Cloudflare in it. |
 | `src/matchmaking/` | Which table a player who wants to play with anyone goes to. |
 | `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, limits, retries, logs, and the database's schema. |

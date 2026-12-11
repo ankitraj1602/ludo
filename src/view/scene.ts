@@ -99,6 +99,11 @@ export class BoardView {
   speed = 1;
   /** Called whenever the board has been re-fitted to the screen, with the space it now covers. */
   onFit: ((board: ScreenRect) => void) | null = null;
+  /**
+   * Snakes & Ladders: called with the number of a square that is tapped while there is nothing to roll,
+   * and whether the tap was in the upper half of the screen.
+   */
+  onSquare: ((square: number, high: boolean) => void) | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -913,6 +918,7 @@ export class BoardView {
       sfx.tick(square);
     }
     this.pos[seat][0] = to;
+    climb.land(to);
     await this.settle();
   }
 
@@ -945,6 +951,7 @@ export class BoardView {
       this.burst(token.position.clone().setY(0.7), [SEAT_COLORS[e.seat], '#ffffff', '#ffe066'], 22, 3);
     }
     this.pos[e.seat][0] = e.to;
+    this.climb?.land(e.to);
     await this.settle();
   }
 
@@ -1048,6 +1055,7 @@ export class BoardView {
         ring.visible = seat === this.turnSeat;
         ring.scale.setScalar(1 + Math.abs(Math.sin(beat * 4)) * 0.2);
       }
+      this.climb.tick(beat, this.stretched || 1);
     }
     for (const tile of this.tiles.values()) {
       tile.userData.icon.position.y = 0.72 + Math.sin(beat * 2.5 + tile.position.x) * 0.08;
@@ -1173,10 +1181,28 @@ export class BoardView {
     });
   }
 
+  /** Snakes & Ladders: light squares up for a moment, to show what belongs together. */
+  highlight(squares: number[]): void {
+    this.climb?.glow(squares);
+  }
+
+  /** Snakes & Ladders: the square of the board under a point of the screen, or 0. */
+  private squareUnder(e: PointerEvent, rect: DOMRect): number {
+    if (!this.climb) return 0;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(
+      new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2),
+      this.camera,
+    );
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.climb.square(1).y), new THREE.Vector3());
+    return hit ? this.climb.squareAt(hit.x, hit.z) : 0;
+  }
+
   /**
    * A tap picks the nearest token that can move, if it lands close enough to
    * one. When it is the player's turn to roll, a tap anywhere rolls: the die
-   * itself is far smaller than a finger.
+   * itself is far smaller than a finger. On a Snakes & Ladders board a tap
+   * at any other time is a look at the square under it.
    */
   private handlePointer(e: PointerEvent): void {
     if (this.diceActive) {
@@ -1184,6 +1210,11 @@ export class BoardView {
       return;
     }
     const rect = this.canvas.getBoundingClientRect();
+    if (this.climb) {
+      const square = this.squareUnder(e, rect);
+      if (square) this.onSquare?.(square, e.clientY - rect.top < rect.height / 2);
+      return;
+    }
     let nearest: THREE.Group | null = null;
     let nearestGap = TAP_RADIUS;
     const point = new THREE.Vector3();

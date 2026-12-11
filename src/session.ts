@@ -6,8 +6,10 @@ import { Bot, type Choice, characterOf, type Level } from './ai/bots';
 import { type BotId, CAST } from './ai/cast';
 import { type Action, currentPlayer, type GameState } from './engine/game';
 import { type AnyEvent, type AnyState, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
+import { TRACKS } from './engine/snakes';
 import type { ClientMsg, Link, ServerMsg } from './table/protocol';
-import type { Hud } from './ui/hud';
+import type { Hud, SquareCard } from './ui/hud';
+import { ART_LABEL, artOf, artUrl, linkOf } from './view/art';
 import type { BoardView } from './view/scene';
 
 export interface SeatInfo {
@@ -83,6 +85,7 @@ export class Session {
     view.onToken = (seat, token) => {
       if (seat === seatOnTurn(this.state)) this.localInput({ type: 'move', token });
     };
+    view.onSquare = (square, high) => this.look(square, high);
     this.prompt();
   }
 
@@ -94,7 +97,7 @@ export class Session {
     this.alive = false;
     clearTimeout(this.timer);
     clearTimeout(this.dueTimer);
-    this.view.onDice = this.view.onToken = null;
+    this.view.onDice = this.view.onToken = this.view.onSquare = null;
     this.view.setDiceActive(false);
     this.view.setPickable(-1, []);
   }
@@ -222,6 +225,30 @@ export class Session {
     });
   }
 
+  /** Snakes & Ladders: a square as the cards show it, with its drawing if it has one. */
+  private card(square: number): SquareCard {
+    if (!isSnakes(this.state)) return { square };
+    const track = TRACKS[this.state.mode];
+    const id = artOf(track).get(square);
+    const link = linkOf(track, square);
+    return {
+      square,
+      picture: id && artUrl(id),
+      label: id && ART_LABEL[id],
+      tone: link?.from !== square ? undefined : link.kind === 'ladder' ? 'up' : 'down',
+    };
+  }
+
+  /** Snakes & Ladders: a tap on a square shows its drawing, and both ends of a ladder or a snake that touches it. */
+  private look(square: number, high: boolean): void {
+    if (!isSnakes(this.state)) return;
+    const link = linkOf(TRACKS[this.state.mode], square);
+    const squares = link ? [link.from, link.to] : [square];
+    this.view.highlight(squares);
+    const cards = squares.map((n) => this.card(n));
+    if (cards.some((card) => card.picture)) this.hud.peek(cards, link ? (link.kind === 'snake' ? '🐍' : '🪜') : null, high);
+  }
+
   private onEvent(e: AnyEvent): void {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     if (e.type === 'roll') this.rolls[e.seat] = [...(this.rolls[e.seat] ?? []), e.value];
@@ -238,8 +265,7 @@ export class Session {
             : 'No move available',
       );
     } else if (e.type === 'jump') {
-      // Pictures and digits only: it reads the same in every language.
-      this.hud.toast(`${e.kind === 'snake' ? '🐍' : '🪜'} ${e.from} → ${e.to}`);
+      this.hud.travel(e.kind === 'snake' ? '🐍' : '🪜', this.card(e.from), this.card(e.to));
     } else if (e.type === 'capture') this.hud.toast(`${name(e.by)} captured ${name(e.seat)}!`);
     else if (e.type === 'power') this.hud.toast(e.kind === 'shield' ? 'Shield up!' : e.kind === 'dash' ? `Dash! +3` : 'Bonus roll!');
   }

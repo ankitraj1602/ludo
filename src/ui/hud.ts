@@ -10,7 +10,7 @@ import type { SeatInfo } from '../session';
 import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type ScreenRect, SEAT_COLORS } from '../view/scene';
-import { h } from './dom';
+import { type Child, h } from './dom';
 
 // Where each player's panel sits, going clockwise from the viewer's own seat.
 const SLOTS: Record<number, string[]> = {
@@ -43,9 +43,23 @@ interface Panel {
   about: string;
 }
 
+/** A square of the Snakes & Ladders board, as a card or a toast shows it. */
+export interface SquareCard {
+  square: number;
+  /** Where its drawing is to be had, and what the drawing shows, if it has one. */
+  picture?: string;
+  label?: string;
+  /** Whether a ladder starts on it, or a snake. */
+  tone?: 'up' | 'down';
+}
+
+const PEEK_MS = 2600;
+
 export class Hud {
   private panels = new Map<number, Panel>();
   private toasts = h('div', { class: 'toasts' });
+  private peekBox = h('div', { class: 'peek', hidden: true });
+  private peekTimer = 0;
   private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
@@ -127,7 +141,9 @@ export class Hud {
         h('div', { class: 'emotes' }, ...EMOTES.map((e) => h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e))),
       );
     }
-    nodes.push(this.toasts, this.note);
+    clearTimeout(this.peekTimer);
+    this.peekBox.hidden = true;
+    nodes.push(this.toasts, this.peekBox, this.note);
     this.root.replaceChildren(...nodes);
     this.root.classList.toggle('six', arms === 6);
     this.update(state);
@@ -241,10 +257,47 @@ export class Hud {
   }
 
   toast(text: string): void {
-    const node = h('div', { class: 'toast' }, text);
+    this.say('toast', text);
+  }
+
+  private say(cls: string, ...kids: Child[]): void {
+    const node = h('div', { class: cls }, ...kids);
     this.toasts.append(node);
     while (this.toasts.childElementCount > 2) this.toasts.firstElementChild!.remove();
     setTimeout(() => node.remove(), 2200);
+  }
+
+  /** A pawn went up a ladder or down a snake. Drawings and digits only: it reads the same in every language. */
+  travel(sign: string, from: SquareCard, to: SquareCard): void {
+    const drawing = (card: SquareCard) => card.picture && h('img', { src: card.picture, alt: '' });
+    this.say('toast travel', drawing(from), String(from.square), sign, String(to.square), drawing(to));
+  }
+
+  /**
+   * A closer look at a square of the board, or at the two a ladder or a snake joins. It goes by itself, and is
+   * shown in the half of the screen that was not tapped, so that it does not cover the squares it is about.
+   */
+  peek(cards: SquareCard[], sign: string | null, high: boolean): void {
+    const figures = cards.map((card) =>
+      h(
+        'figure',
+        {},
+        h(
+          'div',
+          { class: `sq ${card.tone ?? ''}` },
+          h('b', {}, String(card.square)),
+          card.picture && h('img', { src: card.picture, alt: '' }),
+        ),
+        card.label && h('figcaption', {}, card.label),
+      ),
+    );
+    this.peekBox.replaceChildren(...(sign && figures.length === 2 ? [figures[0], h('span', { class: 'go' }, sign), figures[1]] : figures));
+    this.peekBox.className = `peek ${high ? 'below' : 'above'}`;
+    this.peekBox.hidden = false;
+    clearTimeout(this.peekTimer);
+    this.peekTimer = window.setTimeout(() => {
+      this.peekBox.hidden = true;
+    }, PEEK_MS);
   }
 
   emote(seat: number, emoji: string): void {
