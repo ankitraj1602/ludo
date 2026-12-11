@@ -8,12 +8,14 @@
 
 import type { Level } from '../ai/bots';
 import type { BotId } from '../ai/cast';
-import type { Action, GameEvent, GameState, ModeId } from '../engine/game';
-import { canTeam, MAX_PLAYERS, MODES } from '../engine/game';
+import type { Action } from '../engine/game';
+import { canTeam, MAX_PLAYERS } from '../engine/game';
+import { type AnyEvent, type AnyState, isPlay, type PlayId } from '../engine/play';
+import { isTrack } from '../engine/snakes';
 import type { FormatId } from '../matchmaking/protocol';
 
 /** Raised whenever a message changes shape, so an old app is told to update instead of misbehaving. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export const PING = 'ping';
 export const PONG = 'pong';
@@ -52,11 +54,13 @@ export type Kind = 'open' | 'room' | 'group';
 
 /** How a table is set up. Whoever made the room chooses; in a game with strangers the format decides. */
 export interface Settings {
-  mode: ModeId;
+  /** The game: one of Ludo's, or one of the Snakes & Ladders boards. */
+  mode: PlayId;
   /** Seats at the table. Computer players take those the people leave over. */
   count: number;
+  /** Ludo only. */
   teams: boolean;
-  /** How well the computer players in the empty seats play. */
+  /** How well the computer players in the empty seats play. In Snakes & Ladders there is nothing to play well. */
   level: Level;
 }
 
@@ -64,10 +68,11 @@ export interface Settings {
 export function cleanSettings(raw: unknown, least = 2): Settings {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const count = Number.isInteger(r.count) ? Math.min(MAX_PLAYERS, Math.max(2, least, r.count as number)) : Math.max(4, least);
+  const mode = isPlay(r.mode) ? r.mode : 'classic';
   return {
-    mode: typeof r.mode === 'string' && Object.hasOwn(MODES, r.mode) ? (r.mode as ModeId) : 'classic',
+    mode,
     count,
-    teams: r.teams === true && canTeam(count),
+    teams: r.teams === true && canTeam(count) && !isTrack(mode),
     level: LEVELS.includes(r.level as string) ? (r.level as Level) : 'pro',
   };
 }
@@ -133,7 +138,7 @@ export interface StartMsg {
   t: 'start';
   seats: PublicSeat[];
   /** The position, with the dice generator hidden. */
-  state: GameState;
+  state: AnyState;
   /** The seat of the phone this is sent to. */
   you: number;
   /** The lock on the dice: a hash of the seed, which is shown when the game ends. */
@@ -154,7 +159,7 @@ export type ServerMsg =
   | { t: 'lobby'; lobby: LobbyInfo }
   | StartMsg
   /** `pause`: a computer player made this move, and should seem to think for so many milliseconds first. */
-  | { t: 'update'; events: GameEvent[]; state: GameState; pause?: number }
+  | { t: 'update'; events: AnyEvent[]; state: AnyState; pause?: number }
   | { t: 'link'; seat: number; link: Link }
   /**
    * In so many milliseconds something is due that only happens when a phone

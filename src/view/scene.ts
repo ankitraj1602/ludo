@@ -1,12 +1,19 @@
 // The 3D board: geometry, tokens, dice, animation and picking.
 // It only draws what it is told; all game logic lives in src/engine.
+//
+// It shows either game. The Ludo board is built here; the Snakes & Ladders
+// board is built in climb.ts and shown with the same camera, light, dice and
+// pawns, of which each player then has one.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { type Arms, absIndex, LAYOUT, type Layout, type Point, spot, startSeat, TOKENS } from '../engine/board';
-import { type GameEvent, type GameState, isBlocked, isOut, isShielded, MAX_PLAYERS, type PowerKind } from '../engine/game';
+import { isBlocked, isOut, isShielded, MAX_PLAYERS, type PowerKind } from '../engine/game';
+import { type AnyEvent, type AnyState, isSnakes } from '../engine/play';
+import { type SnakesEvent, type SnakesState, TRACKS, type TrackId } from '../engine/snakes';
 import { sfx } from './audio';
+import { buildClimb, type ClimbBoard } from './climb';
 
 export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
 export const POWER_COLORS: Record<PowerKind, string> = { shield: '#4cc9ff', dash: '#ff8a1f', reroll: '#d16bff' };
@@ -99,6 +106,10 @@ export class BoardView {
   private tweens = new Set<Tween>();
 
   private layout: Layout = LAYOUT[4];
+  /** Which board is built: a Ludo board by its arms, or a Snakes & Ladders board by its name. */
+  private built: Arms | TrackId = 4;
+  /** The Snakes & Ladders board on show, or null while the board is a Ludo one. */
+  private climb: ClimbBoard | null = null;
   private board = new THREE.Group();
   private tokens: THREE.Group[][] = [];
   private pos: number[][] = ALL_SEATS.map(inYard);
@@ -185,10 +196,10 @@ export class BoardView {
 
   // ---------------------------------------------------------------- building
 
-  /** Switch between the four-arm and the six-arm board. */
-  private setLayout(arms: Arms): void {
-    if (this.layout.arms === arms) return;
-    this.layout = LAYOUT[arms];
+  /** Put another board on the table: the four-arm or the six-arm Ludo board, or one for Snakes & Ladders. */
+  private setBoard(want: Arms | TrackId): void {
+    if (this.built === want) return;
+    this.built = want;
     const stale = new Set<THREE.BufferGeometry>();
     this.board.traverse((node) => {
       if (node instanceof THREE.Mesh) {
@@ -198,7 +209,20 @@ export class BoardView {
     });
     for (const geo of stale) geo.dispose();
     this.board.clear();
-    this.buildBoard();
+    this.climb?.dispose();
+    this.climb = null;
+    this.yardMats = [];
+    for (const row of this.tokens) for (const t of row) t.userData.ring.visible = false;
+    if (typeof want === 'number') {
+      this.layout = LAYOUT[want];
+      this.buildBoard();
+    } else {
+      // Whatever is worked out from the Ludo layout while this board is up is worked out for a square board.
+      this.layout = LAYOUT[4];
+      this.climb = buildClimb(TRACKS[want]);
+      this.climb.paint(this.fit.stretch);
+      this.board.add(this.climb.group);
+    }
   }
 
   private buildBoard(): void {
@@ -507,11 +531,13 @@ export class BoardView {
   // ------------------------------------------------------------------ layout
 
   private diceHome(seat: number): THREE.Vector3 {
+    if (this.climb) return this.climb.dice.clone();
     return W(this.layout.yard[seat] ?? this.layout.yard[0], 0.74);
   }
 
   /** Target position and size of every token, fanning out tokens that share a square. */
   private slots(): Map<THREE.Group, Slot> {
+    if (this.climb) return this.climbSlots(this.climb);
     const L = this.layout;
     const out = new Map<THREE.Group, Slot>();
     const shared = new Map<string, [number, number][]>();
@@ -541,8 +567,35 @@ export class BoardView {
     return out;
   }
 
+  /** Snakes & Ladders: one pawn each, on its square or waiting in front of the board, with those that share a square side by side. */
+  private climbSlots(climb: ClimbBoard): Map<THREE.Group, Slot> {
+    const out = new Map<THREE.Group, Slot>();
+    const seats = [...this.active].sort((a, b) => a - b);
+    const shared = new Map<number, number[]>();
+    for (const seat of seats) {
+      const square = this.pos[seat][0];
+      if (square <= 0) out.set(this.tokens[seat][0], { at: climb.wait(seats.indexOf(seat)), scale: climb.waitScale });
+      else shared.set(square, [...(shared.get(square) ?? []), seat]);
+    }
+    for (const [square, group] of shared) {
+      group.forEach((seat, k) => {
+        const at = climb.square(square);
+        if (group.length > 1) {
+          const angle = (k / group.length) * Math.PI * 2 + Math.PI / 4;
+          at.x += Math.cos(angle) * climb.fan;
+          at.z += Math.sin(angle) * climb.fan;
+        }
+        out.set(this.tokens[seat][0], { at, scale: climb.pawnScale * (group.length > 3 ? 0.58 : group.length > 1 ? 0.72 : 1) });
+      });
+    }
+    return out;
+  }
+
   private placeAll(): void {
-    for (const seat of ALL_SEATS) for (const t of this.tokens[seat]) t.visible = this.active.has(seat);
+    // In Snakes & Ladders each player has one pawn; the other three stay in the box.
+    for (const seat of ALL_SEATS) {
+      for (const [i, t] of this.tokens[seat].entries()) t.visible = this.active.has(seat) && (!this.climb || i === 0);
+    }
     for (const [token, slot] of this.slots()) {
       token.position.copy(slot.at);
       token.scale.setScalar(slot.scale);
@@ -575,7 +628,7 @@ export class BoardView {
     this.azimuthTarget = Math.round(this.azimuth / (Math.PI / 2)) * (Math.PI / 2);
     this.turnSeat = -1;
     this.flushTweens();
-    this.setLayout(4);
+    this.setBoard(4);
     this.markOut([]);
     this.active = new Set([0, 1, 2, 3]);
     this.pos = ALL_SEATS.map(inYard);
@@ -588,14 +641,15 @@ export class BoardView {
   }
 
   /** Start showing a game from the given seat's point of view. */
-  startGame(state: GameState, viewSeat: number): void {
+  startGame(state: AnyState, viewSeat: number): void {
     this.flushTweens();
     for (const abs of [...this.tiles.keys()]) this.removeTile(abs);
-    this.setLayout(state.arms);
+    this.setBoard(isSnakes(state) ? state.mode : state.arms);
     this.menuMode = false;
     this.active = new Set(state.players.map((p) => p.seat));
-    // Each player looks along their own arm, with their yard to its left.
-    this.azimuthTarget = -Math.PI / 2 - viewSeat * ((2 * Math.PI) / state.arms);
+    // In Ludo each player looks along their own arm, with their yard to its left. A Snakes & Ladders board has
+    // one right way up, with square 1 nearest the player, whoever is looking.
+    this.azimuthTarget = isSnakes(state) ? 0 : -Math.PI / 2 - viewSeat * ((2 * Math.PI) / state.arms);
     // Rotate the short way round from wherever the menu orbit left the camera.
     this.azimuth =
       this.azimuthTarget + Math.atan2(Math.sin(this.azimuth - this.azimuthTarget), Math.cos(this.azimuth - this.azimuthTarget));
@@ -604,7 +658,8 @@ export class BoardView {
   }
 
   /** Snap everything to match a game state exactly. */
-  sync(state: GameState): void {
+  sync(state: AnyState): void {
+    if (isSnakes(state)) return this.syncClimb(state);
     this.active = new Set(state.players.filter((p) => !isOut(state, p.seat)).map((p) => p.seat));
     this.markOut(state.out);
     for (const p of state.players) {
@@ -619,6 +674,21 @@ export class BoardView {
     const wanted = new Map(state.tiles.map((t) => [t.abs, t.kind]));
     for (const abs of [...this.tiles.keys()]) if (!wanted.has(abs)) this.removeTile(abs);
     for (const [abs, kind] of wanted) if (!this.tiles.has(abs)) this.addTile(abs, kind);
+    const seat = state.players[state.turn].seat;
+    this.turnSeat = state.phase === 'over' ? -1 : seat;
+    this.diceSeat = seat;
+    this.dice.position.copy(this.diceHome(seat));
+    this.dice.scale.setScalar(1);
+    if (state.die) this.dice.rotation.set(...DIE_UP[state.die]);
+  }
+
+  private syncClimb(state: SnakesState): void {
+    this.active = new Set(state.players.filter((p) => !state.out.includes(p.seat)).map((p) => p.seat));
+    for (const p of state.players) {
+      this.pos[p.seat] = [p.at, -1, -1, -1];
+      for (const t of this.tokens[p.seat]) t.userData.bubble.visible = t.userData.lock.visible = false;
+    }
+    this.placeAll();
     const seat = state.players[state.turn].seat;
     this.turnSeat = state.phase === 'over' ? -1 : seat;
     this.diceSeat = seat;
@@ -665,7 +735,7 @@ export class BoardView {
   }
 
   /** Animate a batch of engine events, then snap to the resulting state. */
-  async play(events: GameEvent[], state: GameState, onEvent?: (e: GameEvent) => void): Promise<void> {
+  async play(events: AnyEvent[], state: AnyState, onEvent?: (e: AnyEvent) => void): Promise<void> {
     for (const e of events) {
       onEvent?.(e);
       if (!document.hidden) await this.animate(e);
@@ -697,10 +767,14 @@ export class BoardView {
     }
   }
 
-  private async animate(e: GameEvent): Promise<void> {
+  private async animate(e: AnyEvent): Promise<void> {
     switch (e.type) {
       case 'roll':
         return this.rollDice(e.seat, e.value);
+      case 'walk':
+        return this.climbWalk(e.seat, e.from, e.to);
+      case 'jump':
+        return this.climbJump(e);
       case 'move':
         return this.hop(e.seat, e.token, e.from, e.to, !!e.dash);
       case 'capture':
@@ -754,6 +828,11 @@ export class BoardView {
 
   private async moveDice(seat: number): Promise<void> {
     if (seat === this.diceSeat) return;
+    if (this.climb) {
+      // The die lies in one place for everybody.
+      this.diceSeat = seat;
+      return this.wait(120);
+    }
     const from = this.dice.position.clone();
     const to = this.diceHome(seat);
     this.diceSeat = seat;
@@ -810,6 +889,62 @@ export class BoardView {
       sfx.tick(p);
     }
     this.pos[seat][i] = to;
+    await this.settle();
+  }
+
+  /** Snakes & Ladders: the pawn hops the roll, square by square. */
+  private async climbWalk(seat: number, from: number, to: number): Promise<void> {
+    const climb = this.climb;
+    if (!climb) return;
+    const token = this.tokens[seat][0];
+    for (let square = from + 1; square <= to; square++) {
+      const a = token.position.clone();
+      const b = climb.square(square);
+      const scale = token.scale.x;
+      await this.tween(
+        135,
+        (k) => {
+          token.position.lerpVectors(a, b, k);
+          token.position.y += Math.sin(Math.PI * k) * (square === 1 ? 1.1 : 0.55);
+          token.scale.setScalar(scale + (climb.pawnScale - scale) * k);
+        },
+        linear,
+      );
+      sfx.tick(square);
+    }
+    this.pos[seat][0] = to;
+    await this.settle();
+  }
+
+  /** Snakes & Ladders: the pawn slides down the snake it landed on, or climbs the ladder. */
+  private async climbJump(e: Extract<SnakesEvent, { type: 'jump' }>): Promise<void> {
+    const path = this.climb?.path(e.from);
+    if (!path) return;
+    const token = this.tokens[e.seat][0];
+    const point = new THREE.Vector3();
+    // A moment to see where it landed before it is carried off.
+    await this.wait(220);
+    if (e.kind === 'snake') {
+      sfx.snake();
+      this.shake = 0.25;
+      await this.tween(820, (k) => {
+        token.position.copy(path.getPointAt(k, point)).setY(0.34);
+        token.rotation.y = Math.sin(k * Math.PI * 6) * 0.5;
+      });
+      token.rotation.y = 0;
+    } else {
+      sfx.ladder();
+      await this.tween(
+        640,
+        (k) => {
+          token.position.copy(path.getPointAt(k, point));
+          token.position.y += 0.2 + Math.abs(Math.sin(k * Math.PI * 5)) * 0.3;
+        },
+        linear,
+      );
+      this.burst(token.position.clone().setY(0.7), [SEAT_COLORS[e.seat], '#ffffff', '#ffe066'], 22, 3);
+    }
+    this.pos[e.seat][0] = e.to;
     await this.settle();
   }
 
@@ -906,6 +1041,14 @@ export class BoardView {
       const target = seat === this.turnSeat ? 0.28 + Math.sin(beat * 4) * 0.14 : 0;
       m.emissiveIntensity += (target - m.emissiveIntensity) * 0.15;
     });
+    if (this.climb) {
+      // A ring under the pawn of whoever is to roll: there are no yards here to light up.
+      for (const seat of this.active) {
+        const ring = this.tokens[seat][0].userData.ring as THREE.Mesh;
+        ring.visible = seat === this.turnSeat;
+        ring.scale.setScalar(1 + Math.abs(Math.sin(beat * 4)) * 0.2);
+      }
+    }
     for (const tile of this.tiles.values()) {
       tile.userData.icon.position.y = 0.72 + Math.sin(beat * 2.5 + tile.position.x) * 0.08;
       // A sprite always faces the camera, so undoing the stretch is a matter of its height alone.
@@ -974,13 +1117,15 @@ export class BoardView {
     // the six-arm board is treated as the circle it sweeps out. Points above the
     // surface stand for the tokens on its edge.
     const reach = this.menuMode ? this.layout.extent : SURFACE[this.layout.arms];
+    // A Snakes & Ladders board is deeper than it is wide: the strip where the pawns wait lies in front of it.
+    const { x: across, z: deep } = this.climb?.reach ?? { x: reach, z: reach };
     const rim: [number, number][] =
       this.layout.arms === 4
         ? [
-            [-reach, -reach],
-            [-reach, reach],
-            [reach, -reach],
-            [reach, reach],
+            [-across, -deep],
+            [-across, deep],
+            [across, -deep],
+            [across, deep],
           ]
         : Array.from({ length: 16 }, (_, k) => [reach * Math.cos((k * Math.PI) / 8), reach * Math.sin((k * Math.PI) / 8)]);
     const points = rim.flatMap(([x, z]) => [0, 1].map((y) => new THREE.Vector3(x, y, z)));
@@ -1015,6 +1160,7 @@ export class BoardView {
     this.fit = { stretch, board: (box.maxY + box.minY) / 2, window: (top + bottom) / 2 };
     // The frame loop sets the camera up, since the board grows taller as it turns to face the player.
     this.stretched = NaN;
+    this.climb?.paint(stretch);
 
     // Where the board will be once it has come to rest, for the panels to sit against.
     const toPixels = (y: number) => ((1 - y) / 2) * h;

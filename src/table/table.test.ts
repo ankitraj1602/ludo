@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { type Action, currentPlayer, type GameState, isOut } from '../engine/game';
+import type { Action } from '../engine/game';
+import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../engine/play';
 import { verifyGame } from '../fair';
 import { type ClientMsg, PID_LENGTH, PROTOCOL, pidText, type ServerMsg, type StartMsg } from './protocol';
 import { type Deps, type Effect, groupId, type Output, recordGame, type Setup, type Snapshot, Table, TIMING, upsertGroup } from './table';
@@ -24,7 +25,7 @@ function deps(seed = 1): Deps {
 /** What one phone has been shown of the game. */
 interface View {
   start: StartMsg;
-  state: GameState;
+  state: AnyState;
   log: Action[];
 }
 
@@ -92,7 +93,7 @@ class Room {
   onTurn(conns: string[]): string | undefined {
     return conns.find((c) => {
       const v = this.views.get(c);
-      return !!v && v.state.phase !== 'over' && currentPlayer(v.state).seat === v.start.you && !isOut(v.state, v.start.you);
+      return !!v && v.state.phase !== 'over' && seatOnTurn(v.state) === v.start.you && !hasLeft(v.state, v.start.you);
     });
   }
 
@@ -101,7 +102,10 @@ class Room {
     const conn = this.onTurn(conns);
     if (!conn) return false;
     const { state } = this.views.get(conn)!;
-    this.say(conn, { t: 'act', action: state.phase === 'roll' ? { type: 'roll' } : { type: 'move', token: state.legal[0] } });
+    this.say(conn, {
+      t: 'act',
+      action: state.phase === 'roll' || isSnakes(state) ? { type: 'roll' } : { type: 'move', token: state.legal[0] },
+    });
     return true;
   }
 
@@ -123,7 +127,7 @@ const strangers = (format: 'duel' | 'table' = 'duel'): Room => new Room({ kind: 
 async function diceHold(room: Room, conn: string): Promise<boolean> {
   const view = room.views.get(conn)!;
   const reveal = room.last(conn, 'reveal')!;
-  const setup = { mode: view.state.mode, seats: view.state.players.map((p) => p.seat), teams: view.state.rules.teams };
+  const setup = { mode: view.state.mode, seats: view.state.players.map((p) => p.seat), teams: inTeams(view.state) };
   const base = view.start.resumed ? { state: view.start.state, drawn: view.start.drawn ?? 0 } : null;
   return verifyGame(setup, view.start.commit, reveal.seed, reveal.salt, view.log, view.state, base);
 }
@@ -191,7 +195,7 @@ describe('a room with a number', () => {
       if (fresh.length > 1) {
         expect(fresh.slice(1).every((u) => (u.pause ?? 0) > 0)).toBe(true);
         // After all of it, a person is on turn again and is told how long they have.
-        expect(currentPlayer(mine.state).seat).toBe(mine.start.you);
+        expect(seatOnTurn(mine.state)).toBe(mine.start.you);
         expect(room.last('a', 'due')!.due).toBeGreaterThan(TIMING.turnMs);
         return;
       }
@@ -235,7 +239,7 @@ describe('a room with a number', () => {
     // The game goes on: whenever it is the absent friend's turn, it is played at once.
     for (let i = 0; i < 30; i++) room.step(['a']);
     const view = room.views.get('a')!;
-    expect(view.state.phase === 'over' || currentPlayer(view.state).seat === 0).toBe(true);
+    expect(view.state.phase === 'over' || seatOnTurn(view.state) === 0).toBe(true);
     expect(view.state.out).toEqual([]);
 
     room.hello('b2', 2);
@@ -458,7 +462,7 @@ describe('a table of strangers', () => {
     expect(room.views.get('b')!.state.out).toEqual([]);
     expect(room.got('b', 'update').length).toBeGreaterThan(0);
     // The others play until seat 0 is on turn again.
-    for (let i = 0; i < 200 && currentPlayer(room.views.get('b')!.state).seat !== 0; i++) room.step(['b', 'c']);
+    for (let i = 0; i < 200 && seatOnTurn(room.views.get('b')!.state) !== 0; i++) room.step(['b', 'c']);
     room.now += TIMING.strangerTurnMs + 60_000;
     room.say('c', { t: 'tick' });
     expect(room.views.get('b')!.state.out).toEqual([0]);
@@ -621,5 +625,103 @@ describe('a group record', () => {
   it('has the same id whatever order its people are counted in', () => {
     expect(groupId(hash, ['x', 'y', 'z'])).toBe(groupId(hash, ['z', 'x', 'y']));
     expect(groupId(hash, ['x', 'y'])).not.toBe(groupId(hash, ['x', 'z']));
+  });
+});
+
+describe('Snakes & Ladders at a table', () => {
+  const climbing = (count = 3): Room => {
+    const room = new Room({ kind: 'room', code: '123456' });
+    room.hello('a', 1, 'Asha');
+    room.hello('b', 2, 'Ravi');
+    room.say('a', { t: 'set', settings: { mode: 'sprint', count, teams: false, level: 'pro' } });
+    room.say('a', { t: 'start' });
+    return room;
+  };
+  const squares = (room: Room, conn = 'a'): number[] => {
+    const { state } = room.views.get(conn)!;
+    return isSnakes(state) ? state.players.map((p) => p.at) : [];
+  };
+
+  it('is played in the same room as Ludo, to the end, with dice that check out', async () => {
+    const room = climbing();
+    const a = room.views.get('a')!.start;
+    expect(isSnakes(a.state)).toBe(true);
+    expect(a.seats.map((s) => s.kind)).toEqual(['human', 'human', 'bot']);
+    expect(a.state.rng).toBe(0);
+
+    room.play(['a', 'b']);
+    const final = room.views.get('a')!.state;
+    expect(final.phase).toBe('over');
+    expect(final.winners).toHaveLength(1);
+    expect(await diceHold(room, 'a')).toBe(true);
+    expect(await diceHold(room, 'b')).toBe(true);
+    // It counts on the friends' scoreboard like any other game of theirs.
+    expect(room.effect('groupResult')).toHaveLength(1);
+    expect(room.inbox.get('a')!.at(-1)!.t).toBe('lobby');
+
+    // Then the one who runs the room picks Ludo, and the same people play that.
+    room.say('a', { t: 'set', settings: { mode: 'rush', count: 2, teams: false, level: 'easy' } });
+    room.say('a', { t: 'start' });
+    expect(room.got('b', 'start')).toHaveLength(2);
+    expect(isSnakes(room.views.get('b')!.state)).toBe(false);
+  });
+
+  it('has the computer player roll in the same breath, with nothing to say about it', () => {
+    const room = climbing();
+    room.step(['a', 'b']);
+    room.step(['a', 'b']);
+    // Both friends have rolled, and so has the computer player after them: all three pawns are off the start.
+    expect(squares(room).every((at) => at > 0)).toBe(true);
+    const updates = room.got('a', 'update');
+    expect(updates).toHaveLength(3);
+    expect(updates[2].pause).toBe(TIMING.botRollMs);
+    expect(room.got('a', 'emote')).toHaveLength(0);
+    // A move is not something this game has. It is turned away, and the turn stays where it is.
+    const before = room.got('a', 'update').length;
+    room.say('a', { t: 'act', action: { type: 'move', token: 0 } });
+    expect(room.got('a', 'update')).toHaveLength(before);
+  });
+
+  it('rolls for a friend who is away or too slow, and gives them their pawn back where it stands', () => {
+    const room = climbing(2);
+    room.step(['a', 'b']);
+    room.drop('b');
+    expect(room.last('a', 'link')).toMatchObject({ seat: 2, link: 'cover' });
+    // The stand-in rolled for Ravi at once, so it is Asha's turn again.
+    expect(room.onTurn(['a'])).toBe('a');
+    const away = squares(room)[1];
+    expect(away).toBeGreaterThan(0);
+
+    room.hello('b2', 2, 'Ravi');
+    const back = room.views.get('b2')!.start;
+    expect(back.resumed).toBe(true);
+    expect(isSnakes(back.state) && back.state.players[1].at).toBe(away);
+
+    // Asha lets her time run out: the roll is made for her, and she is not put out.
+    room.now += TIMING.turnMs + TIMING.showMs + 1000;
+    room.say('b2', { t: 'tick' });
+    expect(room.onTurn(['b2'])).toBe('b2');
+    expect(room.views.get('b2')!.state.out).toEqual([]);
+  });
+
+  it('carries on from what was stored when the server has slept', async () => {
+    const room = climbing();
+    for (let i = 0; i < 6; i++) room.step(['a', 'b']);
+    const before = squares(room);
+    room.reborn();
+    room.play(['a', 'b']);
+    expect(room.views.get('a')!.state.phase).toBe('over');
+    expect(before.some((at) => at > 0)).toBe(true);
+    expect(await diceHold(room, 'a')).toBe(true);
+  });
+
+  it('has no teams, whatever a phone asks for', () => {
+    const room = new Room({ kind: 'room', code: '123456' });
+    room.hello('a', 1, 'Asha');
+    room.say('a', { t: 'set', settings: { mode: 'climb', count: 4, teams: true, level: 'pro' } });
+    expect(room.last('a', 'lobby')!.lobby.settings).toEqual({ mode: 'climb', count: 4, teams: false, level: 'pro' });
+    // A game nobody has heard of is the usual one.
+    room.say('a', { t: 'set', settings: { mode: 'chess', count: 4, teams: true, level: 'pro' } as never });
+    expect(room.last('a', 'lobby')!.lobby.settings).toMatchObject({ mode: 'classic', teams: true });
   });
 });

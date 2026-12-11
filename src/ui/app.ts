@@ -14,18 +14,9 @@
 
 import { LEVEL_IDS, LEVELS, type Level } from '../ai/bots';
 import { BOT_IDS, type BotId, CAST } from '../ai/cast';
-import {
-  canTeam,
-  createGame,
-  describeRules,
-  type GameState,
-  MAX_PLAYERS,
-  MODES,
-  type ModeId,
-  rulesFor,
-  sameTeam,
-  seatsFor,
-} from '../engine/game';
+import { canTeam, describeRules, MAX_PLAYERS, MODES, type ModeId, rulesFor, sameTeam, seatsFor } from '../engine/game';
+import { type AnyState, createPlay, inTeams, isPlay, isSnakes, type PlayId } from '../engine/play';
+import { describeTrack, isTrack, TRACK_IDS, TRACKS, type TrackId } from '../engine/snakes';
 import { type Base, type FairSecret, verifyGame } from '../fair';
 import { findGroup, type Group, gamesOf, groups, keepGroup, parseGroup, removeGroup, standings } from '../groups';
 import { FORMATS, type FormatId, isFormat, isId } from '../matchmaking/protocol';
@@ -78,6 +69,17 @@ const STARS: Record<Level, string> = { easy: '⭐', pro: '⭐⭐', legend: '⭐�
 const LEVEL_CHOICES = LEVEL_IDS.map((level): Option<Level> => [level, LEVELS[level].name, STARS[level]]);
 const MODE_ICONS: Record<ModeId, string> = { classic: '🏠', rush: '⏱️', surge: '⚡' };
 const MODE_CHOICES = (Object.keys(MODES) as ModeId[]).map((id): Option<ModeId> => [id, MODES[id].name, MODE_ICONS[id]]);
+/** The two games, and the boards of the second. */
+type GameKind = 'ludo' | 'snakes';
+const GAME_CHOICES: Option<GameKind>[] = [
+  ['ludo', 'Ludo', '🎲'],
+  ['snakes', 'Snakes & Ladders', '🐍'],
+];
+const TRACK_ICONS: Record<TrackId, string> = { climb: '🪜', sprint: '⏱️' };
+const TRACK_CHOICES = TRACK_IDS.map((id): Option<TrackId> => [id, TRACKS[id].name, TRACK_ICONS[id]]);
+/** The game each of the two is opened with when a player switches to it. */
+const FIRST: Record<GameKind, PlayId> = { ludo: 'classic', snakes: 'climb' };
+const playName = (mode: PlayId): string => (isTrack(mode) ? `🐍 ${TRACKS[mode].name}` : MODES[mode].name);
 const MEDALS: Record<Level, string> = { easy: '🥉', pro: '🥈', legend: '🥇' };
 const TRAITS: [keyof (typeof CAST)[BotId]['traits'], string][] = [
   ['attack', 'Attack'],
@@ -95,7 +97,7 @@ const teamLabel = (players: number): string => `🤝 Teams: ${players / 2} again
 
 /** What the player last chose on the new-game screen. */
 interface Table {
-  mode: ModeId;
+  mode: PlayId;
   /** Seats at the table. */
   count: number;
   /** How many of them are people sharing this phone; bots take the rest. */
@@ -108,11 +110,11 @@ function lastTable(): Table {
   const table: Table = { mode: 'classic', count: 4, people: 1, level: 'pro', teams: false };
   try {
     const saved = JSON.parse(store.get('table', '{}')) as Partial<Table>;
-    if (Object.keys(MODES).includes(saved.mode as string)) table.mode = saved.mode!;
+    if (isPlay(saved.mode)) table.mode = saved.mode;
     if (Number.isInteger(saved.count) && saved.count! >= 2 && saved.count! <= MAX_PLAYERS) table.count = saved.count!;
     if (Number.isInteger(saved.people) && saved.people! >= 1 && saved.people! <= table.count) table.people = saved.people!;
     if (LEVEL_IDS.includes(saved.level as Level)) table.level = saved.level!;
-    table.teams = saved.teams === true && canTeam(table.count);
+    table.teams = saved.teams === true && canTeam(table.count) && !isTrack(table.mode);
   } catch {
     /* nothing usable saved */
   }
@@ -184,7 +186,7 @@ export class App {
   /** Where the dice check starts, if this phone did not see the game from its first roll. */
   private base: Base | null = null;
   private verifyNode: HTMLElement | null = null;
-  private finalState: GameState | null = null;
+  private finalState: AnyState | null = null;
   /** Which of the player's own records the game under way counts for. */
   private board: Board | null = null;
   /** The saved group the game under way is played in, and where its scores show on the result card. */
@@ -337,13 +339,17 @@ export class App {
     });
   }
 
-  /** Choice of game, with the rules of the chosen one in a line underneath. */
-  private modePicker(mode: ModeId, players: number, pick: (m: ModeId) => void): HTMLElement {
+  /** Choice of game: which of the two, then which form of it, with the rules of the chosen one in a line underneath. */
+  private modePicker(mode: PlayId, players: number, pick: (m: PlayId) => void): HTMLElement {
+    const kind: GameKind = isTrack(mode) ? 'snakes' : 'ludo';
     return h(
       'div',
       { class: 'field' },
-      this.segmented<ModeId>(MODE_CHOICES, mode, pick),
-      h('p', { class: 'fine' }, describeRules(rulesFor(mode, players))),
+      this.segmented<GameKind>(GAME_CHOICES, kind, (next) => {
+        if (next !== kind) pick(FIRST[next]);
+      }),
+      isTrack(mode) ? this.segmented<TrackId>(TRACK_CHOICES, mode, pick) : this.segmented<ModeId>(MODE_CHOICES, mode, pick),
+      h('p', { class: 'fine' }, isTrack(mode) ? describeTrack(TRACKS[mode]) : describeRules(rulesFor(mode, players))),
     );
   }
 
@@ -510,6 +516,8 @@ export class App {
     table.count = Math.max(table.count, table.people);
     if (!canTeam(table.count)) table.teams = false;
     const lineup = shuffled(BOT_IDS);
+    // Snakes & Ladders has no teams, and nothing a computer player could be better or worse at.
+    const snakes = () => isTrack(table.mode);
     const names = this.playerNames();
 
     const render = () => {
@@ -599,11 +607,12 @@ export class App {
               'Others',
             ),
           ),
-          h('label', {}, 'Level'),
-          this.segmented<Level>(LEVEL_CHOICES, table.level, (level) => {
-            table.level = level;
-            render();
-          }),
+          !snakes() && h('label', {}, 'Level'),
+          !snakes() &&
+            this.segmented<Level>(LEVEL_CHOICES, table.level, (level) => {
+              table.level = level;
+              render();
+            }),
         );
 
       this.sheet(
@@ -618,9 +627,11 @@ export class App {
             h('label', {}, 'Game'),
             this.modePicker(table.mode, table.count, (m) => {
               table.mode = m;
+              if (isTrack(m)) table.teams = false;
               render();
             }),
-            canTeam(table.count) &&
+            !snakes() &&
+              canTeam(table.count) &&
               h(
                 'label',
                 { class: 'check' },
@@ -697,7 +708,7 @@ export class App {
     else this.sheet(p.name, back, body);
   }
 
-  private startLocal(mode: ModeId, teams: boolean, seats: SeatInfo[]): void {
+  private startLocal(mode: PlayId, teams: boolean, seats: SeatInfo[]): void {
     this.rematch = () =>
       this.startLocal(
         mode,
@@ -705,7 +716,7 @@ export class App {
         seats.map((s) => ({ ...s })),
       );
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    const state = createGame({ mode, seats: seats.map((s) => s.seat), teams, seed });
+    const state = createPlay({ mode, seats: seats.map((s) => s.seat), teams, seed });
     const viewSeat = (seats.find((s) => s.kind === 'human') ?? seats[0]).seat;
     this.begin({ role: 'local', seats, state, viewSeat });
   }
@@ -786,14 +797,15 @@ export class App {
     clearInterval(this.ticker);
   }
 
-  private over(state: GameState, role: SessionOptions['role'], viewSeat: number): void {
+  private over(state: AnyState, role: SessionOptions['role'], viewSeat: number): void {
     const session = this.session!;
     const won = state.winners.includes(viewSeat);
     save(LIVE, null);
 
     // Each way of playing has its own record. A game on one phone with several people on it has none.
-    const rivals = session.seats.filter((s) => s.kind === 'bot' && s.bot && !sameTeam(state, s.seat, viewSeat));
-    if (role === 'local' && session.seats.filter((s) => s.kind === 'human').length === 1) {
+    const rivals = session.seats.filter((s) => s.kind === 'bot' && s.bot && (isSnakes(state) || !sameTeam(state, s.seat, viewSeat)));
+    // Medals and the record against the computer are for Ludo, where a win is earned. Snakes & Ladders is all luck.
+    if (!isSnakes(state) && role === 'local' && session.seats.filter((s) => s.kind === 'human').length === 1) {
       noteGame(
         rivals.map((s) => ({ id: s.bot!, level: s.level ?? 'pro', won: state.winners.includes(s.seat) })),
         won,
@@ -884,7 +896,7 @@ export class App {
     const session = this.session;
     const base = this.base;
     if (seed == null || salt == null || !commit || !node || !final || !session) return;
-    const setup = { mode: final.mode, seats: final.players.map((p) => p.seat), teams: final.rules.teams };
+    const setup = { mode: final.mode, seats: final.players.map((p) => p.seat), teams: inTeams(final) };
     const ok = await verifyGame(setup, commit, seed, salt, session.log, final, base).catch(() => false);
     const rolls = session.log.filter((a) => a.type === 'roll').length;
     node.classList.add(ok ? 'ok' : 'bad');
@@ -1263,6 +1275,7 @@ export class App {
     const bots = ours && names.length < 2 ? 0 : Math.max(0, count - names.length);
     const least = ours ? names.length + waiting.length : names.length;
     const set = (change: Partial<Settings>) => this.link?.send({ t: 'set', settings: { ...settings, ...change } });
+    const snakes = isTrack(settings.mode);
 
     const invite = ours
       ? h(
@@ -1307,8 +1320,8 @@ export class App {
           h('span', { class: 'blurb' }, `Empty: 🤖 ${CAST[asBot(ROOM_BOTS[(names.length + k - 1) % ROOM_BOTS.length])].name} will play`),
         ),
       ),
-      owner && bots > 0 && h('label', {}, 'Level of the computer players'),
-      owner && bots > 0 && this.segmented<Level>(LEVEL_CHOICES, asLevel(settings.level), (level) => set({ level })),
+      owner && bots > 0 && !snakes && h('label', {}, 'Level of the computer players'),
+      owner && bots > 0 && !snakes && this.segmented<Level>(LEVEL_CHOICES, asLevel(settings.level), (level) => set({ level })),
     );
 
     const choices = owner
@@ -1321,8 +1334,9 @@ export class App {
             set({ count: n, teams: settings.teams && canTeam(n) });
           }),
           h('label', {}, 'Game'),
-          this.modePicker(settings.mode, settings.count, (mode) => set({ mode })),
-          canTeam(settings.count) &&
+          this.modePicker(settings.mode, settings.count, (mode) => set({ mode, teams: settings.teams && !isTrack(mode) })),
+          !snakes &&
+            canTeam(settings.count) &&
             h(
               'label',
               { class: 'check' },
@@ -1337,7 +1351,7 @@ export class App {
       : h(
           'p',
           { class: 'tag' },
-          `${MODES[settings.mode]?.name ?? ''}${settings.teams && canTeam(count) ? ' · Teams' : ''} · ${count} players`,
+          `${isPlay(settings.mode) ? playName(settings.mode) : ''}${settings.teams && canTeam(count) ? ' · Teams' : ''} · ${count} players`,
         );
 
     const start = () => {

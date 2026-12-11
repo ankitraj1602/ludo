@@ -26,7 +26,8 @@
     "arena": "tsx scripts/arena.ts",
     "train": "tsx scripts/train.ts",
     "tune": "tsx scripts/tune.ts",
-    "matchsim": "tsx scripts/matchsim.ts"
+    "matchsim": "tsx scripts/matchsim.ts",
+    "snakesim": "tsx scripts/snakesim.ts"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.0",

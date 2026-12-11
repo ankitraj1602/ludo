@@ -1,7 +1,8 @@
 # Ludo Nova (working title)
 
-A 3D Ludo for Android and iOS, built as one TypeScript codebase and wrapped with Capacitor.
+Ludo and Snakes & Ladders in 3D for Android and iOS, built as one TypeScript codebase and wrapped with Capacitor.
 
+- **Two games, one table**: Ludo, and Snakes & Ladders on a board of 100 squares or a quick one of 36. The same people, in the same room, go from one to the other; whoever runs the room picks the game.
 - **Play anywhere**: against bots, pass-and-play on one phone with bots in any spare seats, online with friends through a 6-digit room number or invite link, or online with anyone through matchmaking.
 - **Two to six players**: a four-arm board for up to four, a six-arm board for five or six, with 2v2 and 3v3 team play.
 - **A game server that costs next to nothing**: online games are run by a small server on Cloudflare (`server/`), which sleeps whenever nobody is moving and writes to its database about once a minute. See "The game server" below.
@@ -10,9 +11,9 @@ A 3D Ludo for Android and iOS, built as one TypeScript codebase and wrapped with
 - **Same friends again**: people who have played in a room together can open that room again with one tap, and it keeps their scores.
 - **Verifiable dice**: the dice seed is locked (hashed) before the first roll and revealed at the end; every player's device replays the game to check it. Nothing in the game ever changes or filters a roll.
 - **Honest bots**: a cast of eight labelled characters, each playable at Easy, Pro or Legend. A bot never poses as a person, never sees the dice in advance, and treats every seat the same whether a person or a bot sits there.
-- **Modes**: Full game (`classic`), Quick game (`rush`, short games), Power game (`surge`, power tiles). The names in brackets are the ones the code and the bot lab use.
+- **Ludo's modes**: Full game (`classic`), Quick game (`rush`, short games), Power game (`surge`, power tiles). The names in brackets are the ones the code and the bot lab use.
 
-## Rules
+## Rules of Ludo
 
 - A six launches a token and earns another roll; three sixes in a row forfeit the turn.
 - With no token on the board a player gets up to three rolls to find a six.
@@ -21,6 +22,24 @@ A 3D Ludo for Android and iOS, built as one TypeScript codebase and wrapped with
 - Home needs an exact roll.
 - The six-arm board asks for fewer tokens home (Classic two, Rush one) so games stay a sensible length.
 
+## Rules of Snakes & Ladders
+
+- Everyone starts off the board. A roll moves the pawn that many squares.
+- Landing on the foot of a ladder takes the pawn up it; landing on the head of a snake takes it down. Passing over either does nothing.
+- One roll each, whatever it shows: a six earns nothing extra.
+- The first pawn to reach the last square, or to roll past it, wins. Pawns share squares, and nobody is sent back by another player.
+- Two to six play. There are no teams, and a computer player has no level: there is nothing to be good at.
+
+The boards are in `src/engine/snakes.ts`. No ladder or snake ends where another begins, so a pawn never travels twice on one roll; on the small board every one runs straight up or down a row, so none crosses another. A board is changed only with its pace measured:
+
+```
+npm run snakesim    # rolls and minutes per game on each board, for two to six players, and what rolling first is worth
+```
+
+At the time of writing a four-player game is about 77 rolls on the big board (105 for the slowest tenth of games) and 27 on the small one (36).
+
+The percentage beside each player is their chance of winning, worked out exactly from the position: the pawns do nothing to each other, so each player's race is its own (`snakesChances`). Medals and the record against the computer are for Ludo only. A game of Snakes & Ladders among friends counts on their group's scoreboard like any other.
+
 ## Run it
 
 ```
@@ -28,7 +47,7 @@ npm install
 npm run server:db  # once: create the game server's local database
 npm run server     # the game server, on this computer, at ws://localhost:8787
 npm run dev        # play in the browser at http://localhost:5173
-npm test           # rules, bots, matchmaking and table tests
+npm test           # rules of both games, bots, matchmaking and table tests
 npm run server:test  # pretend phones play whole games against the running server
 npm run build      # typecheck everything, then the production web build in dist/
 npm run lint       # formatting and mistakes a machine can find (Biome); npm run format fixes what it can
@@ -57,7 +76,7 @@ The cast (names, backstories, quotes) is in `src/ai/cast.ts`. The player's recor
 
 Every online game is played at a table on the server. The phones are screens: each sends what its player does and shows what the server sends back. That is what makes a game survive any phone leaving, stops anyone cheating by changing the app, and lets a record or a scoreboard be believed.
 
-It runs on Cloudflare Workers. Each table is one Durable Object (`server/src/room.ts`) around the table logic in `src/table/table.ts`, which is plain TypeScript with no Cloudflare in it and is tested as such. The rules engine and the computer players are the same code the app uses.
+It runs on Cloudflare Workers. Each table is one Durable Object (`server/src/room.ts`) around the table logic in `src/table/table.ts`, which is plain TypeScript with no Cloudflare in it and is tested as such. The rules engines of both games and the computer players are the same code the app uses.
 
 ### What keeps it cheap
 
@@ -92,7 +111,7 @@ Matchmaking (`src/matchmaking/service.ts`, run by `server/src/matchmaker.ts`) on
 - **Somebody who leaves is not replaced.** Their tokens come off the board, their panel is stamped LEFT, and the last side still playing wins. A player who misses two turns in a row counts as having left, and so does one whose connection drops and is not back within 15 seconds.
 - **Strangers are told nothing about each other** but a name.
 
-There are two formats, both Quick games: two players (`duel`) and four (`table`). Each format added splits the people waiting, so every one of them fills more slowly.
+There are two formats, both Quick games of Ludo: two players (`duel`) and four (`table`). Snakes & Ladders is played with friends or against the computer, not with strangers: a game of pure luck gives a ranking nothing to rank. Each format added splits the people waiting, so every one of them fills more slowly.
 
 ```
 npm run matchsim                                   # waits, table sizes and cost per player at six levels of traffic
@@ -185,10 +204,10 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 
 | Path | What it is |
 | --- | --- |
-| `src/engine/` | Rules engine. Pure and deterministic: `(state, action) -> (state, events)`. |
+| `src/engine/` | The rules of both games: Ludo (`game.ts`, `board.ts`) and Snakes & Ladders (`snakes.ts`), each pure and deterministic, `(state, action) -> (state, events)`; the dice generator they share (`rng.ts`); and `play.ts`, through which everything that does not care which game it is goes. |
 | `src/ai/` | The cast, their characters at each level, the look-ahead search and the win-chance model. |
-| `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking simulation and the end-to-end server test. Not shipped in the app. |
-| `src/view/` | three.js board, tokens, dice, animation, sound. |
+| `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking and Snakes & Ladders simulations and the end-to-end server test. Not shipped in the app. |
+| `src/view/` | three.js boards (`climb.ts` builds the Snakes & Ladders one), tokens, dice, animation, sound. |
 | `src/table/` | A table on the game server: the messages (`protocol.ts`) and the logic that seats people, runs the game and its computer players, and decides what happens when someone goes (`table.ts`). No Cloudflare in it. |
 | `src/matchmaking/` | Which table a player who wants to play with anyone goes to. |
 | `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, limits, retries, logs, and the database's schema. |

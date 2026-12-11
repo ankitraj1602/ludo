@@ -4,7 +4,8 @@
 
 import { Bot, type Choice, characterOf, type Level } from './ai/bots';
 import { type BotId, CAST } from './ai/cast';
-import { type Action, act, currentPlayer, type GameEvent, type GameState, type Result } from './engine/game';
+import { type Action, currentPlayer, type GameState } from './engine/game';
+import { type AnyEvent, type AnyState, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
 import type { ClientMsg, Link, ServerMsg } from './table/protocol';
 import type { Hud } from './ui/hud';
 import type { BoardView } from './view/scene';
@@ -28,14 +29,14 @@ export interface SessionOptions {
   /** 'local': this phone runs the game. 'online': the game server does, and this phone shows it. */
   role: 'local' | 'online';
   seats: SeatInfo[];
-  state: GameState;
+  state: AnyState;
   /** Seat whose yard is drawn nearest the player. */
   viewSeat: number;
   /** Online: where to send what the player does. */
   link?: { send(msg: ClientMsg): void };
   /** Dice rolled before this session began, when it carries on a game already under way. */
   rolls?: Record<number, number[]>;
-  onOver: (state: GameState) => void;
+  onOver: (state: AnyState) => void;
 }
 
 /** How long a bot takes to roll, to play a move it did not have to think about, and the most it adds for a close call. */
@@ -53,7 +54,7 @@ const TICK_STAGGER_MS = 350;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class Session {
-  state: GameState;
+  state: AnyState;
   /** Every action applied so far, in order. Enough to replay the game from its seed. */
   readonly log: Action[] = [];
   /** Dice values rolled by each seat. */
@@ -62,7 +63,7 @@ export class Session {
   private chain: Promise<void> = Promise.resolve();
   private timer = 0;
   private dueTimer = 0;
-  private decided: { state: GameState; choice: Choice } | null = null;
+  private decided: { state: AnyState; choice: Choice } | null = null;
   private inputOpen = false;
   private alive = true;
   /** Online: the connection is being restored, so nothing can be played for the moment. */
@@ -80,7 +81,7 @@ export class Session {
     view.startGame(o.state, o.viewSeat);
     view.onDice = () => this.localInput({ type: 'roll' });
     view.onToken = (seat, token) => {
-      if (seat === currentPlayer(this.state).seat) this.localInput({ type: 'move', token });
+      if (seat === seatOnTurn(this.state)) this.localInput({ type: 'move', token });
     };
     this.prompt();
   }
@@ -111,7 +112,8 @@ export class Session {
   fromServer(msg: ServerMsg): void {
     if (!this.alive) return;
     if (msg.t === 'update') {
-      // Rebuild the action log from what we were shown, to verify the dice afterwards.
+      // Rebuild the action log from what we were shown, to verify the dice afterwards. (In Snakes & Ladders a
+      // roll is the whole turn; the pawn's walk is part of it, not an action of its own.)
       for (const e of msg.events) {
         if (e.type === 'roll') this.log.push({ type: 'roll' });
         else if (e.type === 'move' && !e.dash) this.log.push({ type: 'move', token: e.token });
@@ -169,8 +171,8 @@ export class Session {
 
   private localInput(action: Exclude<Action, { type: 'leave' }>): void {
     const s = this.state;
-    if (!this.inputOpen || !this.isLocalHuman(currentPlayer(s).seat)) return;
-    if (action.type === 'roll' ? s.phase !== 'roll' : s.phase !== 'move' || !s.legal.includes(action.token)) return;
+    if (!this.inputOpen || !this.isLocalHuman(seatOnTurn(s))) return;
+    if (action.type === 'roll' ? s.phase !== 'roll' : isSnakes(s) || s.phase !== 'move' || !s.legal.includes(action.token)) return;
     this.closeInput();
     if (this.o.role === 'online') this.o.link?.send({ t: 'act', action });
     else this.apply(action);
@@ -185,16 +187,18 @@ export class Session {
 
   /** Apply an action to the real state. Only for a game this phone runs. */
   private apply(action: Action): void {
-    const result = act(this.state, action);
+    const result = play(this.state, action);
     if (!result.events.length) return;
     this.closeInput();
     this.state = result.state;
     this.log.push(action);
     // Every bot sees what happened; some of them have something to say about it.
     const reactions: [number, string][] = [];
-    for (const [seat, bot] of this.bots) {
-      const emoji = bot.observe(result.events);
-      if (emoji) reactions.push([seat, emoji]);
+    if (ofLudo(result)) {
+      for (const [seat, bot] of this.bots) {
+        const emoji = bot.observe(result.events);
+        if (emoji) reactions.push([seat, emoji]);
+      }
     }
     this.enqueue(result, reactions);
   }
@@ -204,7 +208,7 @@ export class Session {
    * has caught up. `pause` is how long a computer player on the server should
    * seem to think before its move is shown.
    */
-  private enqueue(result: Result, reactions: [number, string][] = [], pause = 0): void {
+  private enqueue(result: { state: AnyState; events: AnyEvent[] }, reactions: [number, string][] = [], pause = 0): void {
     this.queued++;
     this.chain = this.chain.then(async () => {
       if (!this.alive) return;
@@ -218,7 +222,7 @@ export class Session {
     });
   }
 
-  private onEvent(e: GameEvent): void {
+  private onEvent(e: AnyEvent): void {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     if (e.type === 'roll') this.rolls[e.seat] = [...(this.rolls[e.seat] ?? []), e.value];
     else if (e.type === 'turn') this.hud.setTurn(e.seat);
@@ -233,6 +237,9 @@ export class Session {
             ? 'No six — roll again'
             : 'No move available',
       );
+    } else if (e.type === 'jump') {
+      // Pictures and digits only: it reads the same in every language.
+      this.hud.toast(`${e.kind === 'snake' ? '🐍' : '🪜'} ${e.from} → ${e.to}`);
     } else if (e.type === 'capture') this.hud.toast(`${name(e.by)} captured ${name(e.seat)}!`);
     else if (e.type === 'power') this.hud.toast(e.kind === 'shield' ? 'Shield up!' : e.kind === 'dash' ? `Dash! +3` : 'Bonus roll!');
   }
@@ -247,21 +254,21 @@ export class Session {
       this.o.onOver(s);
       return;
     }
-    const seat = currentPlayer(s).seat;
+    const seat = seatOnTurn(s);
     const info = this.seats.find((x) => x.seat === seat)!;
     this.hud.setTurn(seat);
 
     if (this.o.role === 'local' && info.kind === 'bot') {
       // A bot makes up its mind as its turn starts, then takes as long over the
       // move as the choice was close: at once if forced, a moment if it had to think.
-      const wait = s.phase === 'roll' ? BOT_ROLL_MS : BOT_MOVE_MS + this.botChoice().doubt * BOT_PONDER_MS;
+      const wait = s.phase === 'roll' || isSnakes(s) ? BOT_ROLL_MS : BOT_MOVE_MS + this.botChoice(s).doubt * BOT_PONDER_MS;
       this.timer = window.setTimeout(() => this.botAct(), wait / this.view.speed);
       return;
     }
 
     if (this.isLocalHuman(seat)) {
       this.inputOpen = true;
-      if (s.phase === 'roll') {
+      if (s.phase === 'roll' || isSnakes(s)) {
         this.view.setDiceActive(true);
         this.hud.hint(seat, 'Tap to roll');
       } else if (new Set(s.legal.map((t) => currentPlayer(s).tokens[t])).size === 1) {
@@ -276,14 +283,14 @@ export class Session {
 
   /** Have the seat's bot play the current turn. */
   private botAct(): void {
-    if (!this.alive || this.state.phase === 'over') return;
-    if (this.state.phase === 'roll') return this.apply({ type: 'roll' });
-    this.apply({ type: 'move', token: this.botChoice().token });
+    const s = this.state;
+    if (!this.alive || s.phase === 'over') return;
+    if (s.phase === 'roll' || isSnakes(s)) return this.apply({ type: 'roll' });
+    this.apply({ type: 'move', token: this.botChoice(s).token });
   }
 
   /** What the bot on turn plays in the current position. It decides once, however often it is asked. */
-  private botChoice(): Choice {
-    const s = this.state;
+  private botChoice(s: GameState): Choice {
     if (this.decided?.state === s) return this.decided.choice;
     const seat = currentPlayer(s).seat;
     const info = this.seats.find((x) => x.seat === seat)!;

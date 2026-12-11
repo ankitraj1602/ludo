@@ -3,6 +3,9 @@
 // state, so a game can be replayed, verified, or run by a host for remote players.
 
 import { type Arms, absIndex, armsFor, LAYOUT, type Layout, TOKENS } from './board';
+import { nextRand, rollDie } from './rng';
+
+export { drawsSince, reseed } from './rng';
 
 export type ModeId = 'classic' | 'rush' | 'surge';
 export type PowerKind = 'shield' | 'dash' | 'reroll';
@@ -227,37 +230,6 @@ function clone(s: GameState): GameState {
   };
 }
 
-/** The dice generator (mulberry32) moves its state on by this much for every number it draws. */
-const RNG_STEP = 0x6d2b79f5;
-/** The number that undoes a multiplication by RNG_STEP, modulo 2^32 (found by Newton's iteration). */
-const RNG_STEP_INVERSE = (() => {
-  let inverse = RNG_STEP;
-  for (let i = 0; i < 5; i++) inverse = Math.imul(inverse, 2 - Math.imul(RNG_STEP, inverse));
-  return inverse;
-})();
-
-/** How many numbers a game that started from `seed` has drawn by the time its generator stands at `rng`. */
-export const drawsSince = (seed: number, rng: number): number => Math.imul(rng - seed, RNG_STEP_INVERSE) >>> 0;
-
-/**
- * The same position with the dice generator set to where a game started from
- * `seed` stands after `drawn` draws. A game that moves to another phone goes on
- * from a seed of that phone's choosing; a phone that joins part of the way
- * through uses this to replay what it saw once the seed is revealed.
- */
-export const reseed = (state: GameState, seed: number, drawn = 0): GameState => ({
-  ...state,
-  rng: ((seed >>> 0) + Math.imul(drawn, RNG_STEP)) >>> 0,
-});
-
-function nextRand(s: GameState): number {
-  s.rng = (s.rng + RNG_STEP) >>> 0;
-  let t = s.rng;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-
 function computeLegal(s: GameState): number[] {
   const home = LAYOUT[s.arms].home;
   const out: number[] = [];
@@ -442,7 +414,7 @@ export function act(state: GameState, action: Action): Result {
     if (state.phase !== 'roll') return { state, events: [] };
     const s = clone(state);
     const ev: GameEvent[] = [];
-    doRoll(s, ev, 1 + Math.floor(nextRand(s) * 6));
+    doRoll(s, ev, rollDie(s));
     return { state: s, events: ev };
   }
   if (state.phase !== 'move' || !state.legal.includes(action.token)) return { state, events: [] };

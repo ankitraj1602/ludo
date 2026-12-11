@@ -6,7 +6,9 @@
 // every player's device re-plays the whole game from that seed. If any roll had
 // been altered, the replay would not reproduce the final board.
 
-import { type Action, act, createGame, type GameState, type ModeId, reseed } from './engine/game';
+import type { Action } from './engine/game';
+import { type AnyState, createPlay, type PlayId, play } from './engine/play';
+import { reseed } from './engine/rng';
 
 export interface FairSecret {
   seed: number;
@@ -31,10 +33,10 @@ export async function newFairSecret(): Promise<FairSecret> {
 }
 
 /** Hide the dice generator before a state leaves the host. */
-export const maskState = (s: GameState): GameState => ({ ...s, rng: 0 });
+export const maskState = <S extends AnyState>(s: S): S => ({ ...s, rng: 0 });
 
 export interface Setup {
-  mode: ModeId;
+  mode: PlayId;
   seats: number[];
   teams: boolean;
 }
@@ -42,7 +44,7 @@ export interface Setup {
 /** Where a phone that did not see the game from its first roll starts its replay. */
 export interface Base {
   /** The position it was given, with the dice generator hidden. */
-  state: GameState;
+  state: AnyState;
   /** How many numbers the generator had drawn by then. */
   drawn: number;
 }
@@ -58,12 +60,12 @@ export async function verifyGame(
   seed: number,
   salt: string,
   log: Action[],
-  final: GameState,
+  final: AnyState,
   base?: Base | null,
 ): Promise<boolean> {
   if ((await commitment(seed, salt)) !== commit) return false;
-  let s = base ? reseed(base.state, seed, base.drawn) : createGame({ ...setup, seed });
-  for (const action of log) s = act(s, action).state;
+  let s = base ? reseed(base.state, seed, base.drawn) : createPlay({ ...setup, seed });
+  for (const action of log) s = play(s, action).state;
   return (
     s.phase === 'over' &&
     JSON.stringify(s.players) === JSON.stringify(final.players) &&

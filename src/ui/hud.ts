@@ -3,7 +3,9 @@
 import { LEVELS } from '../ai/bots';
 import { type BotId, CAST } from '../ai/cast';
 import { winChances } from '../ai/features';
-import { type GameState, homeCount, isOut, standings } from '../engine/game';
+import { homeCount } from '../engine/game';
+import { type AnyState, hasLeft, inTeams, isSnakes, ranking } from '../engine/play';
+import { snakesChances } from '../engine/snakes';
 import type { SeatInfo } from '../session';
 import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
@@ -53,17 +55,19 @@ export class Hud {
 
   constructor(private root: HTMLElement) {}
 
-  mount(seats: SeatInfo[], viewSeat: number, state: GameState, handlers: HudHandlers): void {
+  mount(seats: SeatInfo[], viewSeat: number, state: AnyState, handlers: HudHandlers): void {
+    // The panels sit round the board as the seats sit round a Ludo board, in Snakes & Ladders too.
+    const arms = isSnakes(state) ? (state.players.length > 4 ? 6 : 4) : state.arms;
     this.seats = seats;
-    this.toWin = state.rules.tokensToWin;
-    this.rowsAbove = state.arms === 6 ? 2 : 1;
+    this.toWin = isSnakes(state) ? 0 : state.rules.tokensToWin;
+    this.rowsAbove = arms === 6 ? 2 : 1;
     this.hasEmotes = !!handlers.onEmote;
     this.panels.clear();
     this.toasts.replaceChildren();
     const nodes: HTMLElement[] = [];
 
     for (const info of seats) {
-      const corner = SLOTS[state.arms][(info.seat - viewSeat + state.arms) % state.arms];
+      const corner = SLOTS[arms][(info.seat - viewSeat + arms) % arms];
       const pips = h('div', { class: 'pips' });
       const chance = h('span', { class: 'chance', title: 'Estimated chance of winning' });
       const status = h('div', { class: 'status' });
@@ -125,7 +129,7 @@ export class Hud {
     }
     nodes.push(this.toasts, this.note);
     this.root.replaceChildren(...nodes);
-    this.root.classList.toggle('six', state.arms === 6);
+    this.root.classList.toggle('six', arms === 6);
     this.update(state);
     for (const info of seats) if (info.link) this.setLink(info.seat, info.link);
   }
@@ -150,9 +154,10 @@ export class Hud {
     );
   }
 
-  private subtitle(info: SeatInfo, state: GameState, viewSeat: number): string {
-    const team = state.rules.teams ? (info.seat % 2 === 0 ? 'Team A · ' : 'Team B · ') : '';
-    if (info.kind === 'bot') return `${team}🤖${info.level ? ` ${LEVELS[info.level].name}` : ''}`;
+  private subtitle(info: SeatInfo, state: AnyState, viewSeat: number): string {
+    const team = inTeams(state) ? (info.seat % 2 === 0 ? 'Team A · ' : 'Team B · ') : '';
+    // In Snakes & Ladders a computer player has no level: there is nothing to be good at.
+    if (info.kind === 'bot') return `${team}🤖${info.level && !isSnakes(state) ? ` ${LEVELS[info.level].name}` : ''}`;
     // With several people on one phone, only the seat the board is turned towards is 'You'.
     return `${team}${info.owner !== 'local' ? 'Online' : info.seat === viewSeat ? 'You' : 'On this phone'}`;
   }
@@ -177,14 +182,19 @@ export class Hud {
     this.root.style.setProperty('--board-bottom', `${Math.round(board.bottom)}px`);
   }
 
-  update(state: GameState): void {
-    const chances = winChances(state);
+  update(state: AnyState): void {
+    const chances = isSnakes(state) ? snakesChances(state) : winChances(state);
     state.players.forEach((p, i) => {
       const panel = this.panels.get(p.seat);
       if (!panel) return;
-      if (isOut(state, p.seat)) this.setLeft(p.seat);
+      if (hasLeft(state, p.seat)) this.setLeft(p.seat);
       else panel.chance.textContent = `${Math.round(chances[i] * 100)}%`;
     });
+    if (isSnakes(state)) {
+      // Where each pawn stands, as the number of its square.
+      for (const p of state.players) this.panels.get(p.seat)?.pips.replaceChildren(h('b', {}, String(p.at)));
+      return;
+    }
     for (const p of state.players) {
       const panel = this.panels.get(p.seat);
       if (!panel) continue;
@@ -246,7 +256,7 @@ export class Hud {
   }
 
   /** Result card with final standings. */
-  result(state: GameState, extra: Node[], actions: Node[]): void {
+  result(state: AnyState, extra: Node[], actions: Node[]): void {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     // With one person on this phone the result can be said to them directly, which names alone cannot do among strangers.
     const mine = this.seats.filter((s) => s.kind === 'human' && s.owner === 'local');
@@ -256,16 +266,19 @@ export class Hud {
           ? '🏆 Your team wins!'
           : '🏆 You win!'
         : state.winners.map(name).join(' & ') + (state.winners.length > 1 ? ' win!' : ' wins!');
-    const rows = standings(state).map((seat, i) => {
-      const p = state.players.find((x) => x.seat === seat)!;
-      const left = isOut(state, seat);
+    const reached = (seat: number): string => {
+      if (isSnakes(state)) return `▦ ${state.players.find((x) => x.seat === seat)?.at ?? 0}`;
+      return `${homeCount(state, state.players.find((x) => x.seat === seat)!)} home`;
+    };
+    const rows = ranking(state).map((seat, i) => {
+      const left = hasLeft(state, seat);
       return h(
         'div',
         { class: left ? 'rank gone' : 'rank', style: `--c:${SEAT_COLORS[seat]}` },
         h('span', { class: 'place' }, left ? '🚪' : state.winners.includes(seat) ? '🏆' : `${i + 1}`),
         h('span', { class: 'dot' }),
         h('span', { class: 'rname' }, name(seat)),
-        h('span', { class: 'rhome' }, left ? 'Left' : `${homeCount(state, p)} home`),
+        h('span', { class: 'rhome' }, left ? 'Left' : reached(seat)),
       );
     });
     this.root.append(

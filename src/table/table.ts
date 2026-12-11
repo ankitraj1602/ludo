@@ -25,7 +25,9 @@
 
 import { Bot, type BotMemory, type Choice, characterOf, decide, type Level } from '../ai/bots';
 import { BOT_IDS, type BotId, CAST } from '../ai/cast';
-import { type Action, act, canTeam, createGame, currentPlayer, drawsSince, type GameState, isOut, seatsFor } from '../engine/game';
+import { type Action, canTeam, seatsFor } from '../engine/game';
+import { type AnyState, createPlay, hasLeft, isSnakes, ofLudo, play, seatOnTurn } from '../engine/play';
+import { drawsSince } from '../engine/rng';
 import { commitText } from '../fair';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import {
@@ -127,7 +129,7 @@ interface Seat {
 
 interface Game {
   seats: Seat[];
-  state: GameState;
+  state: AnyState;
   seed: number;
   salt: string;
   commit: string;
@@ -200,7 +202,7 @@ export interface Output {
 }
 
 const DEFAULT: Settings = { mode: 'classic', count: 4, teams: false, level: 'pro' };
-const mask = (s: GameState): GameState => ({ ...s, rng: 0 });
+const mask = (s: AnyState): AnyState => ({ ...s, rng: 0 });
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 /** The id of the group these players make. The same people always make the same group, whoever counts them. */
@@ -334,7 +336,7 @@ export class Table {
         this.out.effects.push({ type: 'clear' });
         return;
       }
-      for (const seat of game.seats) if (seat.link === 'lost' && !isOut(game.state, seat.seat)) this.leave(seat);
+      for (const seat of game.seats) if (seat.link === 'lost' && !hasLeft(game.state, seat.seat)) this.leave(seat);
       this.finish();
     });
   }
@@ -391,7 +393,7 @@ export class Table {
   /** Is a person connected who still has a seat in the game? Computer players only move while one is. */
   private watched(): boolean {
     const game = this.s.game;
-    return !!game && game.seats.some((x) => x.kind === 'human' && !!x.conn && !isOut(game.state, x.seat));
+    return !!game && game.seats.some((x) => x.kind === 'human' && !!x.conn && !hasLeft(game.state, x.seat));
   }
 
   /** In how many milliseconds something is due that a phone has to ask for, or null if nothing is. */
@@ -402,7 +404,7 @@ export class Table {
       return s.kind === 'open' && s.people.length ? Math.max(0, (s.closes ?? 0) - this.now) : null;
     }
     let at = Infinity;
-    const turn = game.seats.find((x) => x.seat === currentPlayer(game.state).seat)!;
+    const turn = game.seats.find((x) => x.seat === seatOnTurn(game.state))!;
     if (turn.kind === 'human' && turn.link !== 'cover') at = game.deadline;
     for (const x of game.seats) if (x.link === 'lost' && x.until !== undefined) at = Math.min(at, x.until);
     return at === Infinity ? null : Math.max(0, at - this.now);
@@ -461,7 +463,7 @@ export class Table {
       if (s.kind === 'open') this.out.effects.push({ type: 'closed', format: s.format!, lobby: s.lobby! });
       return this.refuse(conn, 'full');
     }
-    if (isOut(game.state, seat.seat)) return this.refuse(conn, 'gone');
+    if (hasLeft(game.state, seat.seat)) return this.refuse(conn, 'gone');
     const away = seat.link;
     seat.conn = conn;
     delete seat.link;
@@ -471,7 +473,7 @@ export class Table {
     this.send(conn, this.startFor(seat, true));
     if (away) for (const p of s.people) if (p.conn !== conn) this.send(p.conn, { t: 'link', seat: seat.seat, link: 'ok' });
     // Back on their own turn, they get a turn's worth of time to take it.
-    const onTurn = currentPlayer(game.state).seat === seat.seat;
+    const onTurn = seatOnTurn(game.state) === seat.seat;
     this.advance(onTurn);
   }
 
@@ -557,7 +559,7 @@ export class Table {
     }
 
     const { seed, salt } = this.deps.secret();
-    const state = createGame({ mode: s.settings.mode, seats: nums, teams: s.settings.teams && canTeam(count), seed });
+    const state = createPlay({ mode: s.settings.mode, seats: nums, teams: s.settings.teams && canTeam(count), seed });
     s.game = {
       seats,
       state,
@@ -618,7 +620,7 @@ export class Table {
     const p = this.person(conn);
     if (!game || !this.live || !p) return;
     const seat = game.seats.find((x) => x.conn === conn);
-    if (!seat || currentPlayer(game.state).seat !== seat.seat) return;
+    if (!seat || seatOnTurn(game.state) !== seat.seat) return;
     // Rebuild the action from scratch so nothing unexpected rides along with it.
     const a = isObject(raw) ? raw : {};
     const action: Action | null =
@@ -635,13 +637,15 @@ export class Table {
   /** Apply an action to the game and tell everyone. Returns false if it was not allowed. */
   private apply(action: Action, pause = 0): boolean {
     const game = this.s.game!;
-    const result = act(game.state, action);
+    const result = play(game.state, action);
     if (!result.events.length) return false;
     game.state = result.state;
     this.all({ t: 'update', events: result.events, state: mask(result.state), ...(pause ? { pause } : {}) });
+    // In Snakes & Ladders there is nothing for a computer player to notice or to plan.
+    if (!ofLudo(result)) return true;
     // Every computer player sees what happened; some of them have something to say about it.
     for (const info of game.seats) {
-      if (info.kind !== 'bot' || isOut(result.state, info.seat)) continue;
+      if (info.kind !== 'bot' || hasLeft(result.state, info.seat)) continue;
       const emoji = this.botFor(info).observe(result.events);
       if (emoji) this.all({ t: 'emote', seat: info.seat, emoji });
     }
@@ -660,18 +664,20 @@ export class Table {
   /** Take a player out of the game for good. Returns true if that passed the turn on. */
   private leave(seat: Seat): boolean {
     const game = this.s.game!;
-    const before = currentPlayer(game.state).seat;
+    const before = seatOnTurn(game.state);
     delete seat.link;
     delete seat.until;
     if (!this.apply({ type: 'leave', seat: seat.seat })) return false;
-    return game.state.phase === 'over' || currentPlayer(game.state).seat !== before;
+    return game.state.phase === 'over' || seatOnTurn(game.state) !== before;
   }
 
   /** One roll or move by a computer player: the seat's own, or a stand-in for a person. Returns how long it should seem to take. */
   private botAct(info: Seat): number {
     const game = this.s.game!;
     const t = this.timing;
-    if (game.state.phase === 'roll') {
+    const state = game.state;
+    // In Snakes & Ladders a turn is a roll and nothing else.
+    if (state.phase === 'roll' || isSnakes(state)) {
       this.apply({ type: 'roll' }, t.botRollMs);
       return t.botRollMs;
     }
@@ -679,12 +685,12 @@ export class Table {
     if (info.kind === 'bot') {
       // A seated computer player keeps its memory, and its plan, for the whole game.
       const bot = this.botFor(info);
-      choice = bot.choose(game.state);
+      choice = bot.choose(state);
       const tell = bot.tell();
       if (tell) this.all({ t: 'emote', seat: info.seat, emoji: tell });
     } else {
       // A stand-in plays one move cold, with no memory of the game and no plan.
-      choice = decide(game.state, STAND_IN, this.deps.random);
+      choice = decide(state, STAND_IN, this.deps.random);
     }
     const pause = Math.round(t.botMoveMs + choice.doubt * t.botPonderMs);
     this.apply({ type: 'move', token: choice.token }, pause);
@@ -702,9 +708,9 @@ export class Table {
     const game = this.s.game;
     if (!game) return;
     // With no person left in it there is no game to play out.
-    if (game.state.phase !== 'over' && !game.seats.some((x) => x.kind === 'human' && !isOut(game.state, x.seat))) return this.finish();
+    if (game.state.phase !== 'over' && !game.seats.some((x) => x.kind === 'human' && !hasLeft(game.state, x.seat))) return this.finish();
     for (let steps = 0; game.state.phase !== 'over' && this.watched() && steps < MAX_STEPS; steps++) {
-      const info = game.seats.find((x) => x.seat === currentPlayer(game.state).seat)!;
+      const info = game.seats.find((x) => x.seat === seatOnTurn(game.state))!;
       if (info.kind !== 'bot' && info.link !== 'cover') break;
       allowance += this.botAct(info) + this.timing.showMs;
       moved = true;
@@ -738,7 +744,7 @@ export class Table {
       any = true;
     }
     if (game.state.phase !== 'over' && this.now + t.slackMs >= game.deadline) {
-      const info = game.seats.find((x) => x.seat === currentPlayer(game.state).seat)!;
+      const info = game.seats.find((x) => x.seat === seatOnTurn(game.state))!;
       if (info.kind === 'human' && info.link !== 'cover') {
         this.timeUp(info);
         moved = any = true;
@@ -758,7 +764,7 @@ export class Table {
     }
     // A stand-in plays the turn for them: the roll and, if there is one to make, the move.
     this.botAct(info);
-    if (game.state.phase === 'move' && currentPlayer(game.state).seat === info.seat) this.botAct(info);
+    if (game.state.phase === 'move' && seatOnTurn(game.state) === info.seat) this.botAct(info);
   }
 
   private emote(conn: string, raw: unknown): void {
@@ -787,13 +793,13 @@ export class Table {
     if (!seat) return;
     delete seat.conn;
     // Somebody already out of the game has nothing more to lose by going.
-    if (isOut(game.state, seat.seat)) return this.rest();
+    if (hasLeft(game.state, seat.seat)) return this.rest();
     let moved = false;
     if (!game.drop) {
       // Among friends a computer player covers until they are back.
       seat.link = 'cover';
       this.all({ t: 'link', seat: seat.seat, link: 'cover' });
-      moved = currentPlayer(game.state).seat === seat.seat;
+      moved = seatOnTurn(game.state) === seat.seat;
     } else if (bye) {
       moved = this.leave(seat);
     } else {

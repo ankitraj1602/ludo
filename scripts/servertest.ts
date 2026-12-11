@@ -9,7 +9,8 @@
 // the server has put it to sleep.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { type Action, currentPlayer, type GameState, isOut } from '../src/engine/game';
+import type { Action } from '../src/engine/game';
+import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../src/engine/play';
 import { verifyGame } from '../src/fair';
 import { type ClientMsg, PID_LENGTH, PING, PONG, PROTOCOL, pidText, type ServerMsg, type StartMsg } from '../src/table/protocol';
 import { TIMING } from '../src/table/table';
@@ -30,7 +31,7 @@ class Phone {
   closed: number | null = null;
   pongs = 0;
   start: StartMsg | null = null;
-  state: GameState | null = null;
+  state: AnyState | null = null;
   log: Action[] = [];
   private ws!: WebSocket;
 
@@ -120,12 +121,7 @@ class Phone {
   get onTurn(): boolean {
     const s = this.state;
     return (
-      !!s &&
-      !!this.start &&
-      this.closed === null &&
-      s.phase !== 'over' &&
-      currentPlayer(s).seat === this.start.you &&
-      !isOut(s, this.start.you)
+      !!s && !!this.start && this.closed === null && s.phase !== 'over' && seatOnTurn(s) === this.start.you && !hasLeft(s, this.start.you)
     );
   }
 
@@ -134,7 +130,7 @@ class Phone {
     const reveal = this.last('reveal');
     const { start, state } = this;
     if (!reveal || !start || !state) return false;
-    const setup = { mode: state.mode, seats: state.players.map((p) => p.seat), teams: state.rules.teams };
+    const setup = { mode: state.mode, seats: state.players.map((p) => p.seat), teams: inTeams(state) };
     const base = start.resumed ? { state: start.state, drawn: start.drawn ?? 0 } : null;
     return verifyGame(setup, start.commit, reveal.seed, reveal.salt, this.log, state, base);
   }
@@ -150,7 +146,7 @@ async function play(phones: Phone[], stop: () => boolean = () => false): Promise
     // The server ends everything it sends for one move by saying what is due next, or that the game is over.
     const settled = phones.filter((p) => p.closed === null).map((p) => p.next(['due', 'reveal']));
     if (PACE_MS) await sleep(PACE_MS);
-    mover.say({ t: 'act', action: s.phase === 'roll' ? { type: 'roll' } : { type: 'move', token: s.legal[0] } });
+    mover.say({ t: 'act', action: s.phase === 'roll' || isSnakes(s) ? { type: 'roll' } : { type: 'move', token: s.legal[0] } });
     await Promise.all(settled);
   }
   return moves;
@@ -233,6 +229,21 @@ async function main(): Promise<void> {
       after[asha.pid][0] === 2 && wins(after) === wins(final) + 1,
       JSON.stringify(Object.values(after)),
     );
+
+    // The same room, the other game: the one who runs the room picks Snakes & Ladders and they play on.
+    asha.say({ t: 'set', settings: { mode: 'sprint', count: 3, teams: false, level: 'easy' } });
+    const climbing = Promise.all([asha.next(['start']), ravi.next(['start'])]);
+    asha.say({ t: 'start' });
+    const [climb] = await climbing;
+    check(
+      'the room switches to Snakes & Ladders, with a computer player in the third seat',
+      isSnakes(climb.state) && climb.seats.map((s) => s.kind).join() === 'human,human,bot',
+    );
+    const rolls = await play([asha, ravi]);
+    check('it was played to the end', asha.state?.phase === 'over' && ravi.state?.phase === 'over', `${rolls} rolls by the two friends`);
+    check('its dice check out on both phones', (await asha.diceHold()) && (await ravi.diceHold()));
+    await sleep(300);
+    check('and it is on the same scoreboard', asha.last('score')?.group.score[asha.pid]?.[0] === 3);
     asha.drop();
     ravi.drop();
 
