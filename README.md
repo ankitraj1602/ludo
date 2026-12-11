@@ -157,6 +157,8 @@ npm run loadtest -- wss://<a server> --duels 10 --rooms 4 --rate 1
 
 The run this rests on: 800 phones in 400 games at the same time against the server on a laptop, 46,000 moves at 458 a second, every game played to its end and every one of the 140 checked fair. At that load the laptop was the limit (half the moves were back within half a second); at 110 phones half were back within 63 ms. On Cloudflare every table is an object of its own and does not share a processor with the others, so a table's speed does not depend on how many tables there are. What all games share is matchmaking (see "Room to grow" above) and the database, which is written once per finished game.
 
+Against the staging server on Cloudflare, over a home connection (28 phones, 14 games): connecting took 0.6 s for half the phones, and a move was back within 79 ms for half and within 91 ms for 95 in 100.
+
 Against a deployed server keep `--rate` at 1 or below: all the phones come from one address, and the server limits what one address may ask.
 
 Two things have to be set up by hand in the Cloudflare dashboard, once, because they belong to the account and not to the code: a notification for errors of the Worker (Notifications, then Workers alerts), and, if wanted, an uptime check on `/health`.
