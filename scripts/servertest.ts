@@ -24,6 +24,19 @@ const SERVER = (process.argv[2] ?? 'ws://localhost:8787').replace(/\/+$/, '');
 const PACE_MS = /\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(`${SERVER}/`) ? 0 : 150;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Ask the server something over plain HTTP, as the app does for a player's own data. */
+async function ask(path: string, body?: object): Promise<{ status: number; reply: Record<string, unknown>; text: string }> {
+  const response = await fetch(`${SERVER.replace(/^ws/, 'http')}/${path}`, body ? { method: 'POST', body: JSON.stringify(body) } : {});
+  const text = await response.text();
+  let reply: Record<string, unknown> = {};
+  try {
+    reply = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    /* not JSON: a page */
+  }
+  return { status: response.status, reply, text };
+}
+
 class Phone {
   readonly key = randomBytes(32).toString('hex');
   readonly pid = createHash('sha256').update(pidText(this.key)).digest('hex').slice(0, PID_LENGTH);
@@ -336,6 +349,94 @@ async function main(): Promise<void> {
     await play([a, b]);
     check('the game goes on to the end', a.state?.phase === 'over');
     check('the dice check out across the sleep', (await a.diceHold()) && (await b.diceHold()));
+  });
+
+  await scenario("A player's own data: deleting it, and taking it to another phone", async () => {
+    // Three friends play in a room, which makes them a group with a scoreboard.
+    const asha = await new Phone('Asha').connect('room');
+    const code = (await asha.have('lobby')).lobby.code!;
+    const ravi = await new Phone('Ravi').connect(`room/${code}`);
+    const mina = await new Phone('Mina').connect(`room/${code}`);
+    await mina.have('lobby');
+    asha.say({ t: 'set', settings: { mode: 'sprint', count: 3, teams: false, level: 'easy' } });
+    const starting = Promise.all([asha, ravi, mina].map((p) => p.next(['start'])));
+    asha.say({ t: 'start' });
+    await starting;
+    await play([asha, ravi, mina]);
+    await sleep(400);
+    const group = asha.last('score')!.group;
+    check('three friends have a group with a scoreboard', group.members.length === 3 && group.score[asha.pid]?.[0] === 1);
+    for (const p of [asha, ravi, mina]) p.say({ t: 'bye' });
+
+    // Asha also has a record in games with anyone.
+    await asha.connect('play/duel');
+    await ravi.connect('play/duel');
+    await ravi.next(['start']);
+    ravi.say({ t: 'bye' });
+    check('and a record in games with anyone', (await asha.next(['record'])).tally.games === 1);
+
+    check('a request that is not from this version of the app is refused', (await ask('forget', { v: 0, key: asha.key })).status === 400);
+    check('and so is one without a key', (await ask('forget', { v: PROTOCOL, key: 'me' })).status === 400);
+    const gone = await ask('forget', { v: PROTOCOL, key: asha.key });
+    check('Asha has her data deleted', gone.status === 200 && gone.reply.ok === true && gone.reply.more === false, gone.text);
+    check('asking again changes nothing and is no error', (await ask('forget', { v: PROTOCOL, key: asha.key })).reply.ok === true);
+
+    await ravi.connect(`group/${group.id}`);
+    const left = (await ravi.next(['lobby'])).lobby.group!;
+    check(
+      'the group goes on without her name and her score',
+      left.members.map((m) => m.name).join() === 'Ravi,Mina' && !left.score[asha.pid] && left.score[ravi.pid]?.[0] === 1,
+      JSON.stringify(left.members),
+    );
+    await asha.connect(`group/${group.id}`);
+    await asha.next(['full']);
+    check('and its room no longer knows her', true);
+    ravi.say({ t: 'bye' });
+
+    // A game that was still on when she asked would name her when it ends. It is not written back.
+    await asha.connect('play/duel');
+    await ravi.connect('play/duel');
+    await ravi.next(['start']);
+    ravi.say({ t: 'bye' });
+    await asha.next(['reveal']);
+    await sleep(1000);
+    check(
+      'a game ending just after is not written into the records that were deleted',
+      !asha.inbox.slice(-4).some((m) => m.t === 'record'),
+    );
+
+    // Two friends are a group only as long as there are two.
+    const dev = await new Phone('Dev').connect('room');
+    const number = (await dev.have('lobby')).lobby.code!;
+    const esha = await new Phone('Esha').connect(`room/${number}`);
+    await esha.have('lobby');
+    dev.say({ t: 'set', settings: { mode: 'sprint', count: 2, teams: false, level: 'easy' } });
+    const going = Promise.all([dev, esha].map((p) => p.next(['start'])));
+    dev.say({ t: 'start' });
+    await going;
+    await play([dev, esha]);
+    await sleep(400);
+    const pair = dev.last('score')!.group;
+    for (const p of [dev, esha]) p.say({ t: 'bye' });
+    await ask('forget', { v: PROTOCOL, key: dev.key });
+    await esha.connect(`group/${pair.id}`);
+    await esha.next(['gone']);
+    check('a group of two is gone when one of the two is', true);
+
+    // Moving to another phone.
+    const packed = JSON.stringify({ key: mina.key, name: 'Mina', stats: { computer: { games: 7 } } });
+    check('only a player can be handed over', (await ask('move', { v: PROTOCOL, data: JSON.stringify({ name: 'x' }) })).status === 400);
+    const out = await ask('move', { v: PROTOCOL, data: packed });
+    const number8 = String(out.reply.code ?? '');
+    check('the old phone hands the player over and is given a number', out.status === 200 && /^\d{8}$/.test(number8), out.text);
+    const wrong = number8.replace(/.$/, (d) => String((Number(d) + 1) % 10));
+    check('a wrong number opens nothing', (await ask(`move/${wrong}`, { v: PROTOCOL })).status === 404);
+    const taken = await ask(`move/${number8}`, { v: PROTOCOL });
+    check('the new phone gives the number and gets exactly what was handed over', taken.reply.data === packed);
+    check('the number works once', (await ask(`move/${number8}`, { v: PROTOCOL })).status === 404);
+
+    const policy = await ask('privacy');
+    check('the privacy policy is there to read', policy.status === 200 && policy.text.includes('Delete my data'));
   });
 
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');

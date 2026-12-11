@@ -3,13 +3,14 @@
 // who applies actions to the state, this phone or the server.
 
 import { Bot, type Choice, characterOf, type Level } from './ai/bots';
-import { type BotId, CAST } from './ai/cast';
-import { type Action, currentPlayer, type GameState } from './engine/game';
+import type { BotId } from './ai/cast';
+import { type Action, currentPlayer, DASH_STEPS, type GameState } from './engine/game';
 import { type AnyEvent, type AnyState, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
 import { TRACKS } from './engine/snakes';
+import { m } from './i18n';
 import type { ClientMsg, Link, ServerMsg } from './table/protocol';
 import type { Hud, SquareCard } from './ui/hud';
-import { ART_LABEL, artOf, artUrl, linkOf } from './view/art';
+import { artOf, artUrl, linkOf } from './view/art';
 import type { BoardView } from './view/scene';
 
 export interface SeatInfo {
@@ -91,6 +92,11 @@ export class Session {
 
   get seats(): SeatInfo[] {
     return this.o.seats;
+  }
+
+  /** The game has been played to its end. */
+  get over(): boolean {
+    return this.state.phase === 'over';
   }
 
   dispose(): void {
@@ -234,7 +240,7 @@ export class Session {
     return {
       square,
       picture: id && artUrl(id),
-      label: id && ART_LABEL[id],
+      label: id && m.art[id],
       tone: link?.from !== square ? undefined : link.kind === 'ladder' ? 'up' : 'down',
     };
   }
@@ -255,19 +261,14 @@ export class Session {
     else if (e.type === 'turn') this.hud.setTurn(e.seat);
     else if (e.type === 'leave') {
       this.hud.setLeft(e.seat);
-      this.hud.toast(`🚪 ${name(e.seat)} left the game`);
+      this.hud.toast(m.hud.leftGame(name(e.seat)));
     } else if (e.type === 'pass') {
-      this.hud.toast(
-        e.reason === 'threeSixes'
-          ? `Three sixes! ${name(e.seat)} loses the turn`
-          : e.reason === 'retry'
-            ? 'No six — roll again'
-            : 'No move available',
-      );
+      this.hud.toast(e.reason === 'threeSixes' ? m.hud.threeSixes(name(e.seat)) : e.reason === 'retry' ? m.hud.noSix : m.hud.noMove);
     } else if (e.type === 'jump') {
       this.hud.travel(e.kind === 'snake' ? '🐍' : '🪜', this.card(e.from), this.card(e.to));
-    } else if (e.type === 'capture') this.hud.toast(`${name(e.by)} captured ${name(e.seat)}!`);
-    else if (e.type === 'power') this.hud.toast(e.kind === 'shield' ? 'Shield up!' : e.kind === 'dash' ? `Dash! +3` : 'Bonus roll!');
+    } else if (e.type === 'capture') this.hud.toast(m.hud.captured(name(e.by), name(e.seat)));
+    else if (e.type === 'power')
+      this.hud.toast(e.kind === 'shield' ? m.hud.shield : e.kind === 'dash' ? m.hud.dash(DASH_STEPS) : m.hud.bonus);
   }
 
   private prompt(): void {
@@ -296,13 +297,13 @@ export class Session {
       this.inputOpen = true;
       if (s.phase === 'roll' || isSnakes(s)) {
         this.view.setDiceActive(true);
-        this.hud.hint(seat, 'Tap to roll');
+        this.hud.hint(seat, m.hud.tapToRoll);
       } else if (new Set(s.legal.map((t) => currentPlayer(s).tokens[t])).size === 1) {
         // Every legal token stands on the same square, so there is no real choice to make.
         this.timer = window.setTimeout(() => this.localInput({ type: 'move', token: s.legal[0] }), 280);
       } else {
         this.view.setPickable(seat, s.legal);
-        this.hud.hint(seat, 'Pick a token');
+        this.hud.hint(seat, m.hud.pickToken);
       }
     }
   }
@@ -335,5 +336,5 @@ export class Session {
 }
 
 export function botSeat(seat: number, bot: BotId, level: Level): SeatInfo {
-  return { seat, name: CAST[bot].name, kind: 'bot', bot, level, owner: 'bot' };
+  return { seat, name: m.cast[bot].name, kind: 'bot', bot, level, owner: 'bot' };
 }

@@ -18,18 +18,20 @@
 //   minute of a game if the server is restarted under it.
 //
 //   No clock runs. The phones say when something is due (see `tick` in the
-//   protocol). An alarm is set only for a game nobody is connected to, and
-//   for a result that could not be written down and has to be tried again.
+//   protocol). An alarm is set only for a game nobody is connected to, for a
+//   result that could not be written down and has to be tried again, and for
+//   the day, years off, when a group nobody plays in any more is deleted.
 
 import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import { newId } from '../../src/matchmaking/protocol';
 import { CLOSE, type GroupWire, PING, PONG, type ServerMsg, type Tally } from '../../src/table/protocol';
-import { type Deps, type Effect, type Output, recordGame, type Snapshot, Table, upsertGroup } from '../../src/table/table';
+import { type Deps, dropMember, type Effect, type Output, recordGame, type Snapshot, Table, upsertGroup } from '../../src/table/table';
 import { type Debt, Debts } from './debts';
 import { Meter } from './guard';
 import { failure, log } from './log';
-import { type Env, matchmaker, PASS_HEADER, type Pass } from './shared';
+import { GONE_MS, KEEP_MS } from './player';
+import { type Env, matchmakerOf, PASS_HEADER, type Pass } from './shared';
 
 /** What rides along with each connection while the object sleeps. */
 interface Attachment {
@@ -48,6 +50,13 @@ const TABLE = 'table';
 const GROUP = 'group';
 /** In a group's room: the last game written on its scoreboard, so that none is written twice. */
 const GROUP_LAST = 'groupLast';
+/** When the group was last written, for deleting it when that is long enough ago. */
+const GROUP_USED = 'groupUsed';
+/** Set once the database knows who is in the group (see `list`). */
+const GROUP_LISTED = 'groupListed';
+/** Members whose data was deleted, and when (see `forget`). */
+const GROUP_GONE = 'groupGone';
+const GROUP_KEYS = [GROUP, GROUP_LAST, GROUP_USED, GROUP_LISTED, GROUP_GONE];
 /** A result that cannot be written is tried again at once after these pauses, before it is put aside for later. */
 const QUICK_RETRY_MS = [150, 600];
 
@@ -64,9 +73,11 @@ const deps: Deps = {
 
 const attached = (ws: WebSocket): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { id: '' };
 
-// A game already counted in a record (`last`) changes nothing and returns no row.
+// A game already counted in a record (`last`) changes nothing and returns no row. Nor does the game of
+// a player who has just had their data deleted: it was still on when they asked, and is not written back.
 const UPSERT = `
-  INSERT INTO records (pid, board, games, wins, streak, best, updated, last) VALUES (?1, ?2, 1, ?3, ?3, ?3, ?4, ?5)
+  INSERT INTO records (pid, board, games, wins, streak, best, updated, last)
+  SELECT ?1, ?2, 1, ?3, ?3, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE pid = ?1)
   ON CONFLICT (pid, board) DO UPDATE SET
     games = games + 1,
     wins = wins + ?3,
@@ -177,7 +188,7 @@ export class TableRoom extends DurableObject<Env> {
         await this.arm();
         break;
       case 'groupSave':
-        await storage.put(GROUP, effect.group);
+        await this.store(effect.group);
         break;
       // What comes back from another object has lost the exact type it had; it is the group all the same.
       case 'groupOpen': {
@@ -191,10 +202,10 @@ export class TableRoom extends DurableObject<Env> {
         break;
       }
       case 'left':
-        await matchmaker(this.env).leave(effect.format, effect.lobby, effect.ticket);
+        await matchmakerOf(this.env, effect.format, effect.lobby).leave(effect.format, effect.lobby, effect.ticket);
         break;
       case 'closed':
-        await matchmaker(this.env).close(effect.format, effect.lobby);
+        await matchmakerOf(this.env, effect.format, effect.lobby).close(effect.format, effect.lobby);
         break;
       case 'result': {
         const { type, game, board } = effect;
@@ -254,7 +265,7 @@ export class TableRoom extends DurableObject<Env> {
 
   /** Set the one alarm this object has to the earliest thing it is wanted for, or take it away. */
   private async arm(): Promise<void> {
-    const times = [this.table?.wakeAt ?? null, await this.debts.next()].filter((at): at is number => at !== null);
+    const times = [this.table?.wakeAt ?? null, await this.debts.next(), await this.expires()].filter((at): at is number => at !== null);
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
     else await this.ctx.storage.deleteAlarm();
   }
@@ -351,6 +362,7 @@ export class TableRoom extends DurableObject<Env> {
     const table = await this.wake();
     // The table does nothing if it was not its time yet.
     await this.settle(table.alarm(Date.now()));
+    await this.expire(Date.now());
     await this.arm();
   }
 
@@ -358,14 +370,41 @@ export class TableRoom extends DurableObject<Env> {
 
   /** A room's people are starting a game: keep them as a group, and say what their scores are. */
   async groupOpen(next: GroupWire): Promise<GroupWire> {
-    return this.keep(upsertGroup(await this.known(next.id), next));
+    const group = await this.current(next);
+    return group ? this.keep(group) : next;
   }
 
   /** A room's game is over: write it on the group's scoreboard. Told of the same game again, it changes nothing. */
   async groupRecord(next: GroupWire, played: string[], winners: string[], game: string): Promise<GroupWire> {
-    const group = upsertGroup(await this.known(next.id), next);
+    const group = await this.current(next);
+    if (!group) return next;
     if ((await this.ctx.storage.get<string>(GROUP_LAST)) === game) return group;
     return this.keep(recordGame(group, played, winners), game);
+  }
+
+  /**
+   * A member has had their data deleted (see player.ts): their name and score
+   * go from the group, here and at the table if one is open. A group that is
+   * left with one member is no group, and goes altogether. Told of the same
+   * member again, it changes nothing.
+   */
+  async forget(pid: string): Promise<void> {
+    const { storage } = this.ctx;
+    const now = Date.now();
+    const table = await this.wake();
+    const group = table.group ?? (await storage.get<GroupWire>(GROUP)) ?? null;
+    const gone = { ...(await this.gone(now)), [pid]: now };
+    const left = group ? dropMember(group, pid) : null;
+    if (left) {
+      await storage.put({ [GROUP]: left, [GROUP_GONE]: gone });
+    } else {
+      // Nothing is kept but the note that this member is gone, and that only until it has done its work.
+      await storage.delete([GROUP, GROUP_LAST, GROUP_LISTED]);
+      await storage.put({ [GROUP_GONE]: gone, [GROUP_USED]: now });
+      if (group) await this.unlist(group.id);
+    }
+    if (this.table) await this.settle(this.table.forget(pid, now));
+    await this.arm();
   }
 
   private async known(id: string): Promise<GroupWire | null> {
@@ -374,11 +413,85 @@ export class TableRoom extends DurableObject<Env> {
     return group?.id === id ? group : null;
   }
 
+  /** Members who had their data deleted lately. A game that was on when they asked still names them when it ends. */
+  private async gone(now: number): Promise<Record<string, number>> {
+    const gone = (await this.ctx.storage.get<Record<string, number>>(GROUP_GONE)) ?? {};
+    return Object.fromEntries(Object.entries(gone).filter(([, at]) => now - at < GONE_MS));
+  }
+
+  /** The group as a room has just described it, with the scores known here and without anyone deleted. Null if that is no group. */
+  private async current(next: GroupWire): Promise<GroupWire | null> {
+    let group: GroupWire | null = upsertGroup(await this.known(next.id), next);
+    for (const pid of Object.keys(await this.gone(Date.now()))) group = group && dropMember(group, pid);
+    return group;
+  }
+
   private async keep(group: GroupWire, game?: string): Promise<GroupWire> {
-    // The scoreboard and the game that changed it are written together, or not at all.
-    await this.ctx.storage.put(game ? { [GROUP]: group, [GROUP_LAST]: game } : { [GROUP]: group });
+    await this.store(group, game);
     // If members are in the group's room right now, they see the new scores at once.
     if (this.table) await this.settle(this.table.groupKnown(group, Date.now()));
     return group;
+  }
+
+  private async store(group: GroupWire, game?: string): Promise<void> {
+    const { storage } = this.ctx;
+    // The scoreboard and the game that changed it are written together, or not at all.
+    await storage.put({ [GROUP]: group, [GROUP_USED]: Date.now(), ...(game ? { [GROUP_LAST]: game } : {}) });
+    await this.list(group);
+    // The day it is deleted, if nobody plays in it again, has moved.
+    await this.arm();
+  }
+
+  /**
+   * Tell the database who is in the group, once: it is how all of a player's
+   * groups are found when they ask for their data to be deleted. Who is in a
+   * group never grows, since other people are another group.
+   */
+  private async list(group: GroupWire): Promise<void> {
+    const { storage } = this.ctx;
+    if (await storage.get<boolean>(GROUP_LISTED)) return;
+    try {
+      const insert = this.env.DB.prepare('INSERT OR IGNORE INTO members (pid, grp) VALUES (?1, ?2)');
+      await this.env.DB.batch(group.members.map((m) => insert.bind(m.pid, group.id)));
+      await storage.put(GROUP_LISTED, true);
+    } catch (err) {
+      // Tried again the next time the group is written. Until then a deletion would miss this group.
+      log('error', 'group_unlisted', failure(err));
+    }
+  }
+
+  private async unlist(id: string): Promise<void> {
+    try {
+      await this.env.DB.prepare('DELETE FROM members WHERE grp = ?1').bind(id).run();
+    } catch (err) {
+      // What is left names a group that is not there, which a deletion finds empty.
+      log('warn', 'group_listed_still', failure(err));
+    }
+  }
+
+  /** When what is kept of the group here has been kept long enough, or null if nothing is. */
+  private async expires(): Promise<number | null> {
+    const kept = await this.ctx.storage.get<unknown>([GROUP, GROUP_USED]);
+    const used = kept.get(GROUP_USED);
+    if (typeof used !== 'number') return null;
+    return used + (kept.has(GROUP) ? KEEP_MS : GONE_MS);
+  }
+
+  /** Delete a group nobody has played in for years, or the last notes about one that is gone already. */
+  private async expire(now: number): Promise<void> {
+    const { storage } = this.ctx;
+    const at = await this.expires();
+    if (at === null || now < at) return;
+    if (this.ctx.getWebSockets().length || this.table?.exists) {
+      // Somebody is here after all, if only to look: that is use.
+      await storage.put(GROUP_USED, now);
+      return;
+    }
+    const group = await storage.get<GroupWire>(GROUP);
+    await storage.delete(GROUP_KEYS);
+    if (group) {
+      await this.unlist(group.id);
+      log('info', 'group_expired', { members: group.members.length });
+    }
   }
 }

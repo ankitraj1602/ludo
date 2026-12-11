@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT } from '../engine/board';
 import { act, applyRoll, canTeam, createGame, currentPlayer, type GameState, MODES, type ModeId, playerAt, seatsFor } from '../engine/game';
+import { en } from '../i18n/en';
 import {
   Bot,
   type Character,
@@ -69,9 +70,7 @@ describe('the cast', () => {
   it('has a complete profile and a character at every level for each member', () => {
     for (const id of BOT_IDS) {
       const p = CAST[id];
-      for (const text of [p.name, p.fullName, p.title, p.avatar, p.from, p.story, p.style, p.quote, p.win, p.lose]) {
-        expect(text.length, id).toBeGreaterThan(0);
-      }
+      for (const text of [p.name, p.avatar, ...Object.values(en.cast[id])]) expect(text.length, id).toBeGreaterThan(0);
       expect(p.name.length, id).toBeLessThanOrEqual(8);
       for (const score of Object.values(p.traits)) expect(score >= 1 && score <= 5, id).toBe(true);
       for (const level of LEVEL_IDS) expect(characterOf(id, level).depth, `${id} ${level}`).toBeGreaterThanOrEqual(0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type FormatId, type JoinReply, newId, PROTOCOL } from './protocol';
+import { type FormatId, isId, type JoinReply, lobbyId, MOST_SHARDS, newId, PROTOCOL, pickShard, shardCount, shardOf } from './protocol';
 import { handle, Matchmaker, TUNING, waitFor } from './service';
 import { MemoryStore } from './store';
 
@@ -171,5 +171,59 @@ describe('matchmaking', () => {
     const ids = new Set(Array.from({ length: 200 }, newId));
     expect(ids.size).toBe(200);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]{20}$/);
+  });
+});
+
+describe('matchmaking split over several copies', () => {
+  it('uses one copy unless told otherwise, and never more than an id can name', () => {
+    for (const setting of [undefined, '', 'many', 0, -3, 0.9, Number.NaN]) expect(shardCount(setting)).toBe(1);
+    expect(shardCount(4)).toBe(4);
+    expect(shardCount('3')).toBe(3);
+    expect(shardCount(1e9)).toBe(MOST_SHARDS);
+  });
+
+  it('gives a lobby an id that says which copy opened it', () => {
+    for (const shard of [0, 1, 35, 36, MOST_SHARDS - 1]) {
+      const id = lobbyId(shard);
+      expect(isId(id)).toBe(true);
+      expect(id).toHaveLength(newId().length);
+      expect(shardOf(id, MOST_SHARDS)).toBe(shard);
+    }
+    expect(lobbyId(0)).not.toBe(lobbyId(0));
+  });
+
+  it('still finds a copy for a lobby when there are fewer copies than there were, or the id is not one of ours', () => {
+    expect(shardOf(lobbyId(5), 2)).toBe(1);
+    expect(shardOf(lobbyId(5), 1)).toBe(0);
+    expect(shardOf('', 3)).toBe(0);
+  });
+
+  it('spreads new players over all the copies, and only over those', () => {
+    expect(pickShard(1)).toBe(0);
+    expect(pickShard(4, () => 0)).toBe(0);
+    expect(pickShard(4, () => 0.999999)).toBe(3);
+    expect(pickShard(4, () => 1)).toBe(3);
+    const seen = new Set(Array.from({ length: 200 }, (_, i) => pickShard(4, () => i / 200)));
+    expect([...seen].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('keeps the copies apart: a lobby closed in one is still open in another', async () => {
+    const copies = [0, 1].map(
+      (shard) =>
+        new Matchmaker(
+          new MemoryStore(),
+          () => 1000,
+          TUNING,
+          () => lobbyId(shard),
+        ),
+    );
+    const first = await copies[0].join({ v: PROTOCOL, format: 'duel', peer: newId() });
+    const other = await copies[1].join({ v: PROTOCOL, format: 'duel', peer: newId() });
+    if (!first.ok || !other.ok) throw new Error('no table');
+    expect(shardOf(first.lobby, 2)).toBe(0);
+    expect(shardOf(other.lobby, 2)).toBe(1);
+    await copies[shardOf(first.lobby, 2)].close('duel', first.lobby);
+    const next = await copies[1].join({ v: PROTOCOL, format: 'duel', peer: newId() });
+    expect(next.ok && next.lobby).toBe(other.lobby);
   });
 });

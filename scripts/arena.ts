@@ -16,18 +16,7 @@
 //
 // Seats are rotated game by game, so turn order cannot explain a result.
 
-import {
-  BALANCED,
-  Bot,
-  balancedValues,
-  boardValues,
-  type Character,
-  characterOf,
-  LEVEL_IDS,
-  LEVELS,
-  type Level,
-  searchMove,
-} from '../src/ai/bots';
+import { BALANCED, Bot, balancedValues, boardValues, type Character, characterOf, LEVEL_IDS, type Level, searchMove } from '../src/ai/bots';
 import { BOT_IDS } from '../src/ai/cast';
 import { winChances } from '../src/ai/features';
 import { act, createGame, type GameEvent, type GameOptions, type GameState, MODES, type ModeId, seatsFor } from '../src/engine/game';
@@ -310,7 +299,7 @@ function main(): void {
   const setup: Setup = { mode, seed: Number(flag('seed', '1')), teams: has('teams'), rules: parseRules(flag('rules')) };
   const sizes = flag('players', '2,4,6')!.split(',').map(Number);
   const level = flag('level', 'pro') as Level;
-  if (!LEVELS[level]) throw new Error(`unknown level "${level}"`);
+  if (!LEVEL_IDS.includes(level)) throw new Error(`unknown level "${level}"`);
   const hosts = flag('hosts')?.split(',') ?? BOT_IDS.map((id) => castName(id, level));
   const [command = 'ladder', ...names] = args;
   console.log(

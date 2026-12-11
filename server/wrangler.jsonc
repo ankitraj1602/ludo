@@ -16,6 +16,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom", "Matchmaker"] }, { "tag": "v2", "new_sqlite_classes": ["Guard"] }],
   // Every log line is kept. Errors are the lines with level "error" (see src/log.ts).
   "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // Once a day, to remove what has been kept long enough (see sweep in src/player.ts).
+  "triggers": { "crons": ["17 3 * * *"] },
 
   "durable_objects": {
     "bindings": [
@@ -38,7 +40,7 @@
     { "name": "REPORTS", "namespace_id": "1002", "simple": { "limit": 100000, "period": 60 } }
   ],
   // Nor on what one connection may send, or on wrong room numbers: the tests play whole games in seconds.
-  "vars": { "MESSAGE_LIMIT": 1000000, "GUESS_LIMIT": 1000000 },
+  "vars": { "MESSAGE_LIMIT": 1000000, "GUESS_LIMIT": 1000000, "MATCH_SHARDS": 1, "CONTACT": "" },
 
   "env": {
     "staging": {
@@ -66,7 +68,7 @@
       ],
       // Messages one connection may send in ten seconds (a player sends a handful), and wrong room numbers one
       // address may try in ten minutes.
-      "vars": { "MESSAGE_LIMIT": 100, "GUESS_LIMIT": 30 }
+      "vars": { "MESSAGE_LIMIT": 100, "GUESS_LIMIT": 30, "MATCH_SHARDS": 1, "CONTACT": "" }
     },
     "production": {
       "name": "ludo-nova",
@@ -90,7 +92,7 @@
         { "name": "LIMIT", "namespace_id": "3001", "simple": { "limit": 120, "period": 60 } },
         { "name": "REPORTS", "namespace_id": "3002", "simple": { "limit": 10, "period": 60 } }
       ],
-      "vars": { "MESSAGE_LIMIT": 100, "GUESS_LIMIT": 30 }
+      "vars": { "MESSAGE_LIMIT": 100, "GUESS_LIMIT": 30, "MATCH_SHARDS": 1, "CONTACT": "" }
     }
   }
 }

@@ -24,3 +24,6 @@ export async function identify(): Promise<void> {
 }
 
 export const playerId = (): string => id;
+
+/** The name the player typed for themselves, or nothing. */
+export const playerName = (): string => store.get('name');

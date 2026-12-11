@@ -3,8 +3,8 @@
 // One WebSocket per table. The app says who it is, then the two sides talk in
 // the messages of table/protocol.ts until the player leaves or the connection
 // drops. A dropped connection is not repaired here: the app opens a new one to
-// the same table (see App.recover), and the server gives the player their seat
-// back.
+// the same table (see online/client.ts), and the server gives the player their
+// seat back.
 
 import { CLOSE, type ClientMsg, PING, PONG, PROTOCOL, type ServerMsg } from '../table/protocol';
 
@@ -25,7 +25,25 @@ const CONNECT_MS = 8000;
 /** Why a connection ended: the server was done with it, the player connected from somewhere else, or it just broke. */
 export type Ended = 'done' | 'moved' | 'lost';
 
-export class Link {
+/** Who is connecting: the player's key, which the server knows them by, and the name the others see. */
+export interface Who {
+  key: string;
+  name: string;
+}
+
+/** A connection to a table, as the rest of the app uses one. */
+export interface Wire {
+  onMessage: (msg: ServerMsg) => void;
+  onClose: (why: Ended) => void;
+  send(msg: ClientMsg): void;
+  /** Hang up. With `bye` the table is told the player is leaving on purpose. */
+  close(bye?: boolean): void;
+}
+
+/** The game server's address for plain requests, which is its address for connections with the other kind of scheme. */
+export const HTTP_SERVER: string | null = SERVER ? SERVER.replace(/^ws/, 'http') : null;
+
+export class Link implements Wire {
   onMessage: (msg: ServerMsg) => void = () => {};
   onClose: (why: Ended) => void = () => {};
   private heard = Date.now();
@@ -56,7 +74,7 @@ export class Link {
   }
 
   /** Connect to a table and say who is there. `path` is the table's place on the server: `room/123456`, say. */
-  static open(path: string, who: { key: string; name: string }, timeoutMs = CONNECT_MS): Promise<Link> {
+  static open(path: string, who: Who, timeoutMs = CONNECT_MS): Promise<Link> {
     return new Promise((resolve, reject) => {
       if (!SERVER) return reject(new Error('no server'));
       const ws = new WebSocket(`${SERVER}/${path}`);

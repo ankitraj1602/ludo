@@ -9,7 +9,7 @@
 // error is reported once, and only the first few of a run are reported at all,
 // since a fault that repeats every frame would otherwise send thousands.
 
-import { SERVER } from './net/link';
+import { HTTP_SERVER } from './net/link';
 
 declare const __APP_VERSION__: string;
 
@@ -65,8 +65,8 @@ export const report = (thrown: unknown): void => reporter?.report(thrown);
 
 /** Start reporting the errors nothing caught. `where` is what the app runs on. Does nothing in a build without a server. */
 export function watchErrors(where: string): void {
-  if (!SERVER || reporter) return;
-  const url = `${SERVER.replace(/^ws/, 'http')}/report`;
+  if (!HTTP_SERVER || reporter) return;
+  const url = `${HTTP_SERVER}/report`;
   reporter = new Reporter(
     (body) => {
       // A beacon is sent even if the page is closing, and needs no answer.

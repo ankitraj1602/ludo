@@ -84,6 +84,9 @@ export class Meter {
   }
 }
 
+/** How long a wrong number counts against the address it came from. After that nothing is kept about the address. */
+export const GUESS_WINDOW_MS = 600_000;
+
 /**
  * Wrong room numbers from one address: at most `most` in any `windowMs`.
  *
@@ -106,7 +109,7 @@ export class Guesses {
   constructor(
     private wrong: number[] = [],
     private most = 30,
-    private windowMs = 600_000,
+    private windowMs = GUESS_WINDOW_MS,
   ) {}
 
   private prune(now: number): void {

@@ -16,7 +16,6 @@ import { rollDie } from './rng';
 export type TrackId = 'climb' | 'sprint';
 
 export interface Track {
-  name: string;
   cols: number;
   rows: number;
   /** Foot and top of every ladder. */
@@ -31,7 +30,6 @@ export interface Track {
  */
 export const TRACKS: Record<TrackId, Track> = {
   climb: {
-    name: '100 squares',
     cols: 10,
     rows: 10,
     ladders: [
@@ -53,7 +51,6 @@ export const TRACKS: Record<TrackId, Track> = {
     ],
   },
   sprint: {
-    name: '36 squares',
     cols: 6,
     rows: 6,
     // On a board this small every ladder and snake runs straight up or down one row, so that none crosses another.
@@ -73,9 +70,6 @@ export const TRACKS: Record<TrackId, Track> = {
 
 export const TRACK_IDS = Object.keys(TRACKS) as TrackId[];
 
-/** One line that tells a player the rules. Short sentences, plain words and digits: easy to read and to translate. */
-export const describeTrack = (track: Track): string =>
-  `Ladders take you up. Snakes take you down. Reach ${track.cols * track.rows} to win.`;
 export const isTrack = (id: unknown): id is TrackId => typeof id === 'string' && Object.hasOwn(TRACKS, id);
 /** The number of the last square, which is the one to reach. */
 export const lastSquare = (track: Track): number => track.cols * track.rows;

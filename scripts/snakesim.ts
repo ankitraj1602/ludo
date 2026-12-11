@@ -27,7 +27,9 @@ const minutes = (rolls: number): string => ((rolls * ROLL_MS) / 60000).toFixed(1
 
 console.log(`${games} games per line\n`);
 for (const id of TRACK_IDS) {
-  console.log(`${id}: ${TRACKS[id].name}, ${TRACKS[id].ladders.length} ladders, ${TRACKS[id].snakes.length} snakes`);
+  console.log(
+    `${id}: ${TRACKS[id].cols * TRACKS[id].rows} squares, ${TRACKS[id].ladders.length} ladders, ${TRACKS[id].snakes.length} snakes`,
+  );
   console.log('  players   rolls (middle / slowest tenth)   minutes        first wins   snakes');
   for (let players = 2; players <= 6; players++) {
     const seats = seatsFor(players);

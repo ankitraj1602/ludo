@@ -19,6 +19,7 @@
     "server": "wrangler dev --config server/wrangler.jsonc",
     "server:db": "wrangler d1 migrations apply ludo-nova-local --local --config server/wrangler.jsonc",
     "server:test": "tsx scripts/servertest.ts",
+    "loadtest": "tsx scripts/loadtest.ts",
     "server:deploy:staging": "wrangler d1 migrations apply ludo-nova-staging --remote --env staging --config server/wrangler.jsonc && wrangler deploy --env staging --config server/wrangler.jsonc",
     "server:deploy:production": "wrangler d1 migrations apply ludo-nova --remote --env production --config server/wrangler.jsonc && wrangler deploy --env production --config server/wrangler.jsonc",
     "android": "npm run build && cap sync android",

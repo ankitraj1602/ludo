@@ -96,7 +96,7 @@ A server like this is paid for the time it is awake and for what it writes. A ga
 - **Computer players cost a fraction of a millisecond.** They move at once, in the same wake-up as the move before theirs. The phones are told how long each should seem to think, and play it out at that pace.
 - **A finished game with strangers is one database write**, for all its players together. A game among friends writes one small record: the group's scoreboard.
 
-At Cloudflare's prices when this was written, that comes to very roughly $30 to $50 for a million four-player games on top of the $5 a month of the paid plan, most of it the once-a-minute writes. Writing every move instead would cost more than ten times that. Check the figures against Cloudflare's current price list before relying on them; `checkpointMs` in `src/table/table.ts` is the setting that trades cost against how much of a game a server restart can lose.
+Measured with `npm run loadtest` (see "Under load" below) and priced from Cloudflare's price list as read on 11 December 2026: the $5 a month of the paid plan covers about 79,000 two-player games with strangers, or about 189,000 games among friends, and beyond that a million games cost about $19, most of it the once-a-minute writes. Writing every move instead would cost more than ten times that. A four-player game sends about twice the messages of a two-player one; it has not been measured. `checkpointMs` in `src/table/table.ts` is the setting that trades cost against how much of a game a server restart can lose.
 
 ### Tables
 
@@ -114,6 +114,7 @@ Matchmaking (`src/matchmaking/service.ts`, run by `server/src/matchmaker.ts`) on
 
 - **One request per player per game.** The player's phone connects once, to `/play/<format>`; the server asks matchmaking which table is filling and hands the connection to it. There is no polling.
 - **One small record per format.** Matchmaking remembers only the table that is filling right now and how busy the format has been.
+- **Room to grow.** Each format has its own matchmaking object, and can be given several (`MATCH_SHARDS` in `server/wrangler.jsonc`, 1 today): a player is sent to one of them at random, and a table's name says which one it came from, so that the table reports back to the right one. One object handles some hundreds of players a second, which is far more than a new game has; more than one only makes sense when a format is that busy, because every extra one splits the people waiting.
 - **Nothing runs between requests.** A table is not closed by a timer. It carries the time at which it closes.
 - **Empty seats go to computer players.** A table that does not fill in time starts anyway. The wait adapts: short when the format is busy, up to 15 seconds when it is quiet. Computer players in these games are labelled and play at Easy. A player nobody joined is sent to play the computer on their own phone, which needs no server at all.
 - **Somebody who leaves is not replaced.** Their tokens come off the board, their panel is stamped LEFT, and the last side still playing wins. A player who misses two turns in a row counts as having left, and so does one whose connection drops and is not back within 15 seconds.
@@ -144,6 +145,20 @@ npm run matchsim -- --min 6000 --max 20000 --patience 3  # try other waits (mill
 - **Errors are written down where they can be found.** The server logs one line of JSON per event (`server/src/log.ts`); the lines with `level: "error"` are the ones that matter. The app reports its own errors to the server, which logs them the same way (`src/report.ts`, event `client_error`): what went wrong, in which version, on what kind of device, and nothing about who the player is.
 - **`/health`** answers when the server is up, for an uptime monitor to ask.
 
+### Under load
+
+```
+npm run loadtest                                     # 100 duels and 30 rooms against the server on this computer
+npm run loadtest -- --duels 300 --rooms 100 --rate 40
+npm run loadtest -- wss://<a server> --duels 10 --rooms 4 --rate 1
+```
+
+`scripts/loadtest.ts` is many scripted phones at once: pairs sent to a table by matchmaking that play a Quick game to its end, and pairs of friends who make a room, join it by its number and play Snakes & Ladders. It reports how long connecting, starting and a move take, how many messages a game is, and from those what a game costs; one game in five is replayed from its seed to check the dice. It ends with an error if any phone did not finish its game.
+
+The run this rests on: 800 phones in 400 games at the same time against the server on a laptop, 46,000 moves at 458 a second, every game played to its end and every one of the 140 checked fair. At that load the laptop was the limit (half the moves were back within half a second); at 110 phones half were back within 63 ms. On Cloudflare every table is an object of its own and does not share a processor with the others, so a table's speed does not depend on how many tables there are. What all games share is matchmaking (see "Room to grow" above) and the database, which is written once per finished game.
+
+Against a deployed server keep `--rate` at 1 or below: all the phones come from one address, and the server limits what one address may ask.
+
 Two things have to be set up by hand in the Cloudflare dashboard, once, because they belong to the account and not to the code: a notification for errors of the Worker (Notifications, then Workers alerts), and, if wanted, an uptime check on `/health`.
 
 ### Deploying it
@@ -161,17 +176,30 @@ A version goes to production only after it has been through staging: `npx wrangl
 
 The app is told where its server is when it is built: `VITE_SERVER_URL` (`wss://…`). `npm run build:staging` builds it against the staging server, whose address is in `.env.staging`; the production address goes in `.env.production` once that server exists. A release build without an address does not offer online play.
 
-Still to do on the server side: clearing out groups nobody has used for a long time, and a load test, so that the cost and the limits above rest on measurements.
+Before the first release, put a contact address into `CONTACT` in the production part of `server/wrangler.jsonc`: the privacy policy (`/privacy`) names it as the way to reach the developer.
 
 ## Players, records and groups
 
-There is no login. The first time the app runs it makes a random secret key and keeps it (`src/player.ts`). The key goes only to the game server, over the connection, never in an address. The server never stores it: it knows the player by a hash of it, the player's id, and it is the id that a friend's phone is told. So nobody can pass for somebody else, and nobody has to sign up. The price is that a player who clears the app's data, or changes phone, starts again as somebody new.
+There is no login. The first time the app runs it makes a random secret key and keeps it (`src/player.ts`). The key goes only to the game server, over the connection, never in an address. The server never stores it: it knows the player by a hash of it, the player's id, and it is the id that a friend's phone is told. So nobody can pass for somebody else, and nobody has to sign up. The price is that the key is all there is: see "A player's own data" below for how it gets to a new phone.
 
 - **Three separate records** (`src/stats.ts`), shown on the Me tab: against the computer, with anyone (per format), and with friends. Games on one phone with several people on it are not counted for anybody.
 - **Against the computer** is counted on the device, and nowhere else.
 - **With anyone** is counted by the server, in its database (one row per player and format), and sent to the phone when a game ends. A game counts from its start: walking out of one that is going badly is a game played and not won. A win because everybody else left counts only for a player who is still connected.
 - **Groups** (`src/groups.ts`). The first time people start a game in a room together, the server makes them a group. After that, tapping the group under Online opens the group's own room, with no number to pass round, and only its members are let in.
 - **A scoreboard per group**, kept by the server in the group's room and shown on every member's phone. It can be shared as text from the group's page.
+
+### A player's own data
+
+What is kept about a player is little: on the phone, their name, records, medals and groups; on the server, a record per format against the player's id, and the scoreboards of their groups with the names of the members. No address, no contacts, no location, nothing that says who they are.
+
+- **A new phone.** Android's own backup carries the app's data to a new phone signed in to the same Google account (`android:allowBackup`). For everybody else there is Me, then "This is my old phone": the server keeps the player's key, records and groups for ten minutes under an eight-digit number (`/move`, `server/src/player.ts`), and the new phone fetches them once with that number ("This is my new phone"). Wrong numbers are counted like wrong room numbers. A player who has lost the phone and has neither is somebody new: the only cure for that is an account, which the game does not have.
+- **Delete my data** (Me). The phone asks the server to delete everything under the player's id (`/forget`), then clears itself. The server deletes the records, takes the player out of each of their groups (a group left with one member is deleted), and remembers the id for two days so that a game still running does not write the player back.
+- **Nothing is kept for ever.** Records nobody has added to for two years are deleted by a daily job, and a group nobody has played in for two years deletes itself.
+- **The privacy policy** is served by the game server at `/privacy` (`server/src/privacy.ts`) and linked from the Me tab. It says the above in plain words. It has to be reviewed before a release, and changed when advertising is added.
+
+## Languages
+
+Every word the player sees comes from one catalogue (`src/i18n/en.ts`), reached as `m.…`; nothing else in the app holds display text, including the computer players' names and lines. A sentence with a number or a name in it is a function, so that a language can put it where it belongs. A second language is a second file of the same shape (the type checker says what is missing), one line in `LANGUAGES` in `src/i18n/index.ts`, and a picker on the Me tab, which does not exist yet. The phone's own language is chosen at the start if the app has it.
 
 ## Bot lab
 
@@ -214,17 +242,19 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | --- | --- |
 | `src/engine/` | The rules of both games: Ludo (`game.ts`, `board.ts`) and Snakes & Ladders (`snakes.ts`), each pure and deterministic, `(state, action) -> (state, events)`; the dice generator they share (`rng.ts`); and `play.ts`, through which everything that does not care which game it is goes. |
 | `src/ai/` | The cast, their characters at each level, the look-ahead search and the win-chance model. |
-| `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking and Snakes & Ladders simulations and the end-to-end server test. Not shipped in the app. |
+| `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking and Snakes & Ladders simulations, the end-to-end server test and the load test. Not shipped in the app. |
 | `src/view/` | three.js boards (`climb.ts` builds the Snakes & Ladders one, `art.ts` and `art/` hold the drawings on its squares), tokens, dice, animation, sound. |
 | `src/table/` | A table on the game server: the messages (`protocol.ts`) and the logic that seats people, runs the game and its computer players, and decides what happens when someone goes (`table.ts`). No Cloudflare in it. |
 | `src/matchmaking/` | Which table a player who wants to play with anyone goes to. |
 | `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, limits, retries, logs, and the database's schema. |
-| `src/net/link.ts`, `src/report.ts` | The app's connection to a table, and its error reports to the server. |
+| `src/net/`, `src/report.ts` | The app's connection to a table (`link.ts`), its requests about the player's own data (`data.ts`), and its error reports to the server. |
+| `src/online/client.ts` | Everything about being at a table on the server: getting there, staying connected, coming back after a drop or after the app was closed. It draws nothing; it tells the screens what to show, and is tested without them. |
 | `src/groups.ts` | The phone's copy of the player's groups and their scoreboards. |
-| `src/stats.ts`, `src/player.ts`, `src/storage.ts` | The player's own records, the device-made key and id, and what is kept on the device. |
+| `src/stats.ts`, `src/player.ts`, `src/storage.ts`, `src/carry.ts` | The player's own records, the device-made key and id, what is kept on the device, and what of it goes along to a new phone. |
+| `src/i18n/` | Every word the app shows. |
 | `src/fair.ts` | Dice commitment and replay verification. |
 | `src/session.ts` | Shows and drives one game on the phone, whether the phone runs it or the server does. |
-| `src/ui/` | Menus, lobby, in-game HUD. |
+| `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is the panels around the board. |
 | `src/platform.ts` | The few native-app differences (share sheet, back button, invite links). |
 
 Set `VITE_PUBLIC_URL` at build time to the address where the web build is hosted, so invite links created inside the native app point somewhere friends can open. Set `VITE_SERVER_URL` to the game server's address to turn on online play.

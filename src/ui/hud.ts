@@ -1,11 +1,11 @@
 // In-game overlay: the four player panels, toasts, reactions and the result card.
 
-import { LEVELS } from '../ai/bots';
 import { type BotId, CAST } from '../ai/cast';
 import { winChances } from '../ai/features';
 import { homeCount } from '../engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, ranking } from '../engine/play';
 import { snakesChances } from '../engine/snakes';
+import { m } from '../i18n';
 import type { SeatInfo } from '../session';
 import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
@@ -83,7 +83,7 @@ export class Hud {
     for (const info of seats) {
       const corner = SLOTS[arms][(info.seat - viewSeat + arms) % arms];
       const pips = h('div', { class: 'pips' });
-      const chance = h('span', { class: 'chance', title: 'Estimated chance of winning' });
+      const chance = h('span', { class: 'chance', title: m.hud.chance });
       const status = h('div', { class: 'status' });
       const about = this.subtitle(info, state, viewSeat);
       const sub = h('div', { class: 'sub' }, about);
@@ -104,7 +104,7 @@ export class Hud {
       'button',
       {
         class: 'chip',
-        title: 'Animation speed',
+        title: m.hud.speed,
         onclick: () => {
           fast = !fast;
           speedBtn.textContent = fast ? '2×' : '1×';
@@ -117,7 +117,7 @@ export class Hud {
       'button',
       {
         class: 'chip',
-        title: 'Sound',
+        title: m.hud.sound,
         onclick: () => {
           sfx.setMuted(!sfx.isMuted());
           soundBtn.textContent = sfx.isMuted() ? '🔇' : '🔊';
@@ -129,7 +129,7 @@ export class Hud {
       h(
         'div',
         { class: 'topbar' },
-        h('button', { class: 'chip', onclick: handlers.onLeave }, '✕ Leave'),
+        h('button', { class: 'chip', onclick: handlers.onLeave }, m.hud.leave),
         h('div', { class: 'spacer' }),
         speedBtn,
         soundBtn,
@@ -163,7 +163,7 @@ export class Hud {
       'button',
       {
         class: 'avatar bot',
-        title: `About ${info.name}`,
+        title: m.setup.about(info.name),
         onclick: () => handlers.onBot?.(bot),
       },
       CAST[bot].avatar,
@@ -171,11 +171,11 @@ export class Hud {
   }
 
   private subtitle(info: SeatInfo, state: AnyState, viewSeat: number): string {
-    const team = inTeams(state) ? (info.seat % 2 === 0 ? 'Team A · ' : 'Team B · ') : '';
+    const team = inTeams(state) ? `${info.seat % 2 === 0 ? m.hud.teamA : m.hud.teamB} · ` : '';
     // In Snakes & Ladders a computer player has no level: there is nothing to be good at.
-    if (info.kind === 'bot') return `${team}🤖${info.level && !isSnakes(state) ? ` ${LEVELS[info.level].name}` : ''}`;
+    if (info.kind === 'bot') return `${team}🤖${info.level && !isSnakes(state) ? ` ${m.levels[info.level]}` : ''}`;
     // With several people on one phone, only the seat the board is turned towards is 'You'.
-    return `${team}${info.owner !== 'local' ? 'Online' : info.seat === viewSeat ? 'You' : 'On this phone'}`;
+    return `${team}${info.owner !== 'local' ? m.hud.online : info.seat === viewSeat ? m.hud.you : m.hud.onThisPhone}`;
   }
 
   /**
@@ -242,7 +242,7 @@ export class Hud {
     if (!panel || panel.root.classList.contains('left')) return;
     panel.root.classList.add('left');
     panel.root.classList.remove('active', 'away');
-    panel.sub.textContent = 'Left the game';
+    panel.sub.textContent = m.hud.left;
     panel.chance.textContent = '';
     this.setHint(panel, '');
     panel.root.append(h('span', { class: 'left-stamp' }, '🚪 LEFT'));
@@ -253,7 +253,7 @@ export class Hud {
     const panel = this.panels.get(seat);
     if (!panel || panel.root.classList.contains('left')) return;
     panel.root.classList.toggle('away', link !== 'ok');
-    panel.sub.textContent = link === 'lost' ? '📶 Connecting…' : link === 'cover' ? '🤖 Playing for them' : panel.about;
+    panel.sub.textContent = link === 'lost' ? m.hud.connecting : link === 'cover' ? m.hud.covering : panel.about;
   }
 
   toast(text: string): void {
@@ -316,12 +316,12 @@ export class Hud {
     const title =
       mine.length === 1 && state.winners.includes(mine[0].seat)
         ? state.winners.length > 1
-          ? '🏆 Your team wins!'
-          : '🏆 You win!'
-        : state.winners.map(name).join(' & ') + (state.winners.length > 1 ? ' win!' : ' wins!');
+          ? m.hud.teamWins
+          : m.hud.youWin
+        : m.hud.wins(state.winners.map(name));
     const reached = (seat: number): string => {
       if (isSnakes(state)) return `▦ ${state.players.find((x) => x.seat === seat)?.at ?? 0}`;
-      return `${homeCount(state, state.players.find((x) => x.seat === seat)!)} home`;
+      return m.hud.home(homeCount(state, state.players.find((x) => x.seat === seat)!));
     };
     const rows = ranking(state).map((seat, i) => {
       const left = hasLeft(state, seat);

@@ -29,19 +29,16 @@ export interface Rules {
 
 type ModeRules = Omit<Rules, 'teams'>;
 
-export const MODES: Record<ModeId, { name: string; rules: ModeRules; six: Partial<ModeRules> }> = {
+export const MODES: Record<ModeId, { rules: ModeRules; six: Partial<ModeRules> }> = {
   classic: {
-    name: 'Full game',
     rules: { tokensToWin: 4, startOnBoard: 0, powerTiles: false, blocks: true, yardRolls: 3 },
     six: { tokensToWin: 2, startOnBoard: 1 },
   },
   rush: {
-    name: 'Quick game',
     rules: { tokensToWin: 2, startOnBoard: 1, powerTiles: false, blocks: true, yardRolls: 3 },
     six: { tokensToWin: 1 },
   },
   surge: {
-    name: 'Power game',
     rules: { tokensToWin: 3, startOnBoard: 1, powerTiles: true, blocks: true, yardRolls: 3 },
     six: { tokensToWin: 2 },
   },
@@ -55,18 +52,6 @@ export const MODES: Record<ModeId, { name: string; rules: ModeRules; six: Partia
 export function rulesFor(mode: ModeId, players: number, teams = false, house?: Partial<ModeRules>): Rules {
   const big = armsFor(players) === 6 ? MODES[mode].six : {};
   return { ...MODES[mode].rules, ...big, ...house, teams: teams && canTeam(players) };
-}
-
-/** One line that tells a player what a set of rules asks of them. */
-export function describeRules(r: Rules): string {
-  // Short sentences, plain words and digits: they have to be easy to read and to translate.
-  return [
-    r.startOnBoard ? 'One token starts on the board.' : 'Roll a 6 to bring a token out.',
-    r.tokensToWin === 1 ? 'Bring 1 token home to win.' : `Bring ${r.tokensToWin} tokens home to win.`,
-    r.powerTiles ? 'Lucky squares give powers.' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
 }
 
 export const DASH_STEPS = 3;

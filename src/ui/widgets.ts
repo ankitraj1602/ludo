@@ -1,0 +1,139 @@
+// The few building blocks the screens share: a button, a row of choices, the
+// box for the player's name, the choice of game, the buttons that send an
+// invitation.
+
+import { LEVEL_IDS, type Level } from '../ai/bots';
+import { MAX_PLAYERS, MODES, type ModeId, rulesFor } from '../engine/game';
+import type { PlayId } from '../engine/play';
+import { isTrack, lastSquare, TRACK_IDS, TRACKS, type TrackId } from '../engine/snakes';
+import { m } from '../i18n';
+import { canShare, share } from '../platform';
+import { playerName } from '../player';
+import { cleanName, NAME_LENGTH } from '../table/protocol';
+import { sfx } from '../view/audio';
+import { type Child, h, store } from './dom';
+
+/** A choice on a selector: its value, the word for it and, where one helps, a picture. */
+export type Option<T> = [value: T, label: string, icon?: string];
+
+export const numbers = (from: number, to: number): Option<number>[] =>
+  Array.from({ length: to - from + 1 }, (_, i): Option<number> => [from + i, String(from + i)]);
+export const PLAYER_COUNTS = numbers(2, MAX_PLAYERS);
+
+const STARS: Record<Level, string> = { easy: '⭐', pro: '⭐⭐', legend: '⭐⭐⭐' };
+export const MEDALS: Record<Level, string> = { easy: '🥉', pro: '🥈', legend: '🥇' };
+const MODE_ICONS: Record<ModeId, string> = { classic: '🏠', rush: '⏱️', surge: '⚡' };
+const TRACK_ICONS: Record<TrackId, string> = { climb: '🪜', sprint: '⏱️' };
+/** The two games, and the game each is opened with when a player switches to it. */
+type GameKind = 'ludo' | 'snakes';
+const FIRST: Record<GameKind, PlayId> = { ludo: 'classic', snakes: 'climb' };
+
+// The lists of choices are made when they are shown, in the language of that moment.
+export const levelChoices = (): Option<Level>[] => LEVEL_IDS.map((level) => [level, m.levels[level], STARS[level]]);
+const modeChoices = (): Option<ModeId>[] => (Object.keys(MODES) as ModeId[]).map((id) => [id, m.modes[id], MODE_ICONS[id]]);
+const trackChoices = (): Option<TrackId>[] => TRACK_IDS.map((id) => [id, m.tracks[id], TRACK_ICONS[id]]);
+const gameChoices = (): Option<GameKind>[] => [
+  ['ludo', m.games.ludo, '🎲'],
+  ['snakes', m.games.snakes, '🐍'],
+];
+
+/** What a game is called where there is room for a few words only. */
+export const playName = (mode: PlayId): string => (isTrack(mode) ? `🐍 ${m.tracks[mode]}` : m.modes[mode]);
+export const teamLabel = (players: number): string => m.teams(players / 2);
+/** What the player is called: the name they typed, or the word for somebody who typed none. */
+export const myName = (): string => playerName() || m.player;
+
+export function button(label: string, onclick: () => void, cls = ''): HTMLButtonElement {
+  return h(
+    'button',
+    {
+      class: `btn ${cls}`,
+      onclick: () => {
+        sfx.click();
+        onclick();
+      },
+    },
+    label,
+  );
+}
+
+/** One choice out of a few, as a row of buttons. A choice with a picture shows it above its word. */
+export function segmented<T extends string | number>(options: Option<T>[], current: T, pick: (value: T) => void): HTMLElement {
+  return h(
+    'div',
+    { class: 'seg' },
+    ...options.map(([value, label, icon]) =>
+      h(
+        'button',
+        {
+          class: `${value === current ? 'on' : ''} ${icon ? 'pictured' : ''}`,
+          'aria-pressed': String(value === current),
+          onclick: () => {
+            sfx.click();
+            pick(value);
+          },
+        },
+        icon && h('span', { class: 'pic' }, icon),
+        label,
+      ),
+    ),
+  );
+}
+
+/** The box for the player's own name. What is typed is kept as it is typed. */
+export function nameInput(): HTMLInputElement {
+  return h('input', {
+    class: 'input',
+    placeholder: m.yourName,
+    'aria-label': m.myName,
+    maxlength: NAME_LENGTH,
+    value: playerName(),
+    autocomplete: 'off',
+    oninput: (e: Event) => store.set('name', cleanName((e.target as HTMLInputElement).value)),
+  });
+}
+
+/** Choice of game: which of the two, then which form of it, with the rules of the chosen one in a line underneath. */
+export function modePicker(mode: PlayId, players: number, pick: (mode: PlayId) => void): HTMLElement {
+  const kind: GameKind = isTrack(mode) ? 'snakes' : 'ludo';
+  return h(
+    'div',
+    { class: 'field' },
+    segmented<GameKind>(gameChoices(), kind, (next) => {
+      if (next !== kind) pick(FIRST[next]);
+    }),
+    isTrack(mode) ? segmented<TrackId>(trackChoices(), mode, pick) : segmented<ModeId>(modeChoices(), mode, pick),
+    h('p', { class: 'fine' }, isTrack(mode) ? m.track(lastSquare(TRACKS[mode])) : m.rules(rulesFor(mode, players))),
+  );
+}
+
+/** A box to tick. */
+export function check(label: string, checked: boolean, change: (checked: boolean) => void): HTMLElement {
+  return h(
+    'label',
+    { class: 'check' },
+    h('input', { type: 'checkbox', checked, onchange: (e: Event) => change((e.target as HTMLInputElement).checked) }),
+    label,
+  );
+}
+
+export function flash(text: string): void {
+  const node = h('div', { class: 'flash' }, text);
+  document.body.append(node);
+  setTimeout(() => node.remove(), 1800);
+}
+
+/** The buttons that send an invitation through whatever the player uses to talk to friends. */
+export function shareRow(text: string, link: string | null, code?: string): HTMLElement {
+  const message = link ? `${text} ${link}` : text;
+  const copy = link ?? code;
+  const outside = (label: string, href: string): Child => h('a', { class: 'btn', target: '_blank', rel: 'noopener', href }, label);
+  return h(
+    'div',
+    { class: 'row share' },
+    canShare && button(m.share.share, () => void share(m.title, text, link)),
+    outside(m.share.whatsapp, `https://wa.me/?text=${encodeURIComponent(message)}`),
+    link && outside(m.share.telegram, `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`),
+    copy && button(link ? m.share.copyLink : m.share.copyCode, () => void navigator.clipboard?.writeText(copy).then(() => flash(m.copied))),
+  );
+}

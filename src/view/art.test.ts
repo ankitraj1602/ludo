@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lastSquare, TRACK_IDS, TRACKS } from '../engine/snakes';
-import { ART_IDS, ART_LABEL, artOf, artUrl, linkOf } from './art';
+import { ART_IDS, artOf, artUrl, linkOf } from './art';
 
 describe('the drawings on the squares', () => {
   it('has a file for every drawing, and no file that nothing uses', () => {
@@ -8,7 +8,6 @@ describe('the drawings on the squares', () => {
     expect(files.sort()).toEqual([...ART_IDS].sort());
     for (const id of ART_IDS) {
       expect(artUrl(id)).toContain(`${id}`);
-      expect(ART_LABEL[id].length).toBeGreaterThan(0);
     }
   });
 

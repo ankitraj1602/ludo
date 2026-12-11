@@ -32,6 +32,41 @@ export function newId(): string {
   return Array.from(bytes, (b) => (b % 36).toString(36)).join('');
 }
 
+/**
+ * Matchmaking for a format can be split over several copies of the service
+ * ("shards"), each with a share of the players looking for a game. One copy
+ * is plenty for a very busy game (see the README), and the only reason to
+ * have more is that one is no longer enough: every split makes each share
+ * slower to fill a table.
+ *
+ * A lobby belongs to the copy that opened it, and its id says which: the
+ * first two characters are that copy's number. So a table can tell the right
+ * copy that it has closed, whatever the number of copies has become since.
+ */
+export const MOST_SHARDS = 36 * 36;
+
+/** How many copies to use, from a setting that may be missing or nonsense. */
+export function shardCount(setting: unknown): number {
+  const n = Math.floor(Number(setting));
+  return n >= 1 ? Math.min(n, MOST_SHARDS) : 1;
+}
+
+/** The copy a new player is sent to: any of them, evenly. */
+export const pickShard = (shards: number, random: () => number = Math.random): number =>
+  Math.min(shards - 1, Math.floor(random() * shards));
+
+/** A fresh id for a lobby opened by the copy with this number. */
+export const lobbyId = (shard: number): string => shard.toString(36).padStart(2, '0') + newId().slice(2);
+
+/**
+ * The copy that opened a lobby. If there are fewer copies now than when it was opened, the answer is another
+ * copy, which has never heard of the lobby and ignores what it is told about it: the lobby runs out by itself.
+ */
+export function shardOf(lobby: string, shards: number): number {
+  const n = Number.parseInt(lobby.slice(0, 2), 36);
+  return Number.isInteger(n) ? n % shards : 0;
+}
+
 export interface JoinRequest {
   v: number;
   format: FormatId;

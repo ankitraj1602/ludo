@@ -1,9 +1,10 @@
 // Matchmaking as a Durable Object: the service in src/matchmaking, with this
-// object's memory and storage as its database.
+// object's memory and storage as its database. There is one such object for
+// each format and copy (see matchmakerFor in shared.ts).
 //
 // A Durable Object handles one request at a time, which is exactly the
-// guarantee the service asks of its store. What it remembers is tiny: for each
-// format, the table that is filling and how busy the format has been.
+// guarantee the service asks of its store. What it remembers is tiny: the
+// table that is filling and how busy the format has been.
 //
 // It is written to storage only when a table opens or closes. Who has been
 // sent to the table since is kept in memory alone: if the object is restarted
@@ -11,8 +12,8 @@
 // many, who is turned away by the table and asks again.
 
 import { DurableObject } from 'cloudflare:workers';
-import { type FormatId, type JoinReply, PROTOCOL } from '../../src/matchmaking/protocol';
-import { Matchmaker as Service } from '../../src/matchmaking/service';
+import { type FormatId, type JoinReply, lobbyId, PROTOCOL } from '../../src/matchmaking/protocol';
+import { Matchmaker as Service, TUNING } from '../../src/matchmaking/service';
 import type { Queue, Store } from '../../src/matchmaking/store';
 import type { Env } from './shared';
 
@@ -39,10 +40,13 @@ export class Matchmaker extends DurableObject<Env> {
     },
   };
 
-  private service = new Service(this.store);
+  /** Which copy this is. An object is not told its own name, so every player sent here brings it. */
+  private shard = 0;
+  private service = new Service(this.store, Date.now, TUNING, () => lobbyId(this.shard));
 
   /** A player wants a game: which table do they go to? `ticket` stands for their place at it. */
-  join(format: FormatId, ticket: string): Promise<JoinReply> {
+  join(format: FormatId, ticket: string, shard: number): Promise<JoinReply> {
+    this.shard = shard;
     return this.service.join({ v: PROTOCOL, format, peer: ticket });
   }
 

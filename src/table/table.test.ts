@@ -4,7 +4,19 @@ import type { Action } from '../engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../engine/play';
 import { verifyGame } from '../fair';
 import { type ClientMsg, PID_LENGTH, PROTOCOL, pidText, type ServerMsg, type StartMsg } from './protocol';
-import { type Deps, type Effect, groupId, type Output, recordGame, type Setup, type Snapshot, Table, TIMING, upsertGroup } from './table';
+import {
+  type Deps,
+  dropMember,
+  type Effect,
+  groupId,
+  type Output,
+  recordGame,
+  type Setup,
+  type Snapshot,
+  Table,
+  TIMING,
+  upsertGroup,
+} from './table';
 
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex');
 const key = (n: number): string => hash(`key ${n}`);
@@ -588,6 +600,62 @@ describe('the room of a saved group', () => {
     room.hello('a', 1);
     expect(room.last('a', 'gone')).toBeTruthy();
   });
+
+  it('goes on without a member whose data was deleted', () => {
+    const room = new Room({ kind: 'group', group: saved() });
+    room.hello('b', 2, 'Ravi');
+    room.take(room.table.forget(pid(1), room.now));
+    const group = room.last('b', 'score')!.group;
+    expect(group.members.map((m) => m.name)).toEqual(['Ravi', 'Mina']);
+    expect(group.score[pid(1)]).toBeUndefined();
+    expect(room.last('b', 'lobby')!.lobby.missing).toEqual(['Mina']);
+    // Whoever it was has no way in any more.
+    room.hello('a', 1, 'Asha');
+    expect(room.last('a', 'full')).toBeTruthy();
+    // Somebody the group never had changes nothing.
+    const before = room.got('b', 'score').length;
+    room.take(room.table.forget(pid(9), room.now));
+    expect(room.got('b', 'score')).toHaveLength(before);
+  });
+
+  it('closes when a deletion leaves nobody to be a group', () => {
+    const two = { ...saved(), members: saved().members.slice(0, 2) };
+    const room = new Room({ kind: 'group', group: two });
+    room.hello('b', 2, 'Ravi');
+    room.take(room.table.forget(pid(1), room.now));
+    expect(room.last('b', 'gone')).toBeTruthy();
+    expect(room.closed.has('b')).toBe(true);
+    expect(room.table.exists).toBe(false);
+    expect(room.table.group).toBeUndefined();
+  });
+
+  it('lets a game that is on finish, writes nothing for it, and closes then', () => {
+    const two = { ...saved(), members: saved().members.slice(0, 2) };
+    const room = new Room({ kind: 'group', group: two });
+    room.hello('a', 1, 'Asha');
+    room.hello('b', 2, 'Ravi');
+    room.say('a', { t: 'start' });
+    const saves = room.effect('groupSave').length;
+    room.take(room.table.forget(pid(1), room.now));
+    expect(room.last('b', 'gone')).toBeUndefined();
+    room.play(['a', 'b']);
+    expect(room.last('b', 'reveal')).toBeTruthy();
+    expect(room.effect('groupSave')).toHaveLength(saves);
+    expect(room.last('b', 'gone')).toBeTruthy();
+    expect(room.table.exists).toBe(false);
+  });
+
+  it('forgets its copy of a member in a room with a number too', () => {
+    const room = new Room({ kind: 'room', code: '123456' });
+    room.hello('a', 1, 'Asha');
+    room.hello('b', 2, 'Ravi');
+    room.hello('c', 3, 'Mina');
+    room.say('a', { t: 'set', settings: { mode: 'rush', count: 3, teams: false, level: 'easy' } });
+    room.say('a', { t: 'start' });
+    expect(room.table.group?.members).toHaveLength(3);
+    room.take(room.table.forget(pid(3), room.now));
+    expect(room.table.group?.members.map((m) => m.name)).toEqual(['Asha', 'Ravi']);
+  });
 });
 
 describe('a group record', () => {
@@ -620,6 +688,17 @@ describe('a group record', () => {
     });
     expect(next.members[0].name).toBe('Asha');
     expect(next.score).toEqual(known.score);
+  });
+
+  it('loses a member and their score, and is no group with one member left', () => {
+    const three = { ...group, members: [...group.members, { pid: 'c', name: 'C' }] };
+    const known = recordGame(three, ['a', 'b', 'c'], ['c']);
+    const left = dropMember(known, 'c')!;
+    expect(left.members.map((m) => m.pid)).toEqual(['a', 'b']);
+    expect(left.score).toEqual({ a: [1, 0], b: [1, 0] });
+    expect(left.id).toBe(known.id);
+    expect(dropMember(known, 'nobody')).toBe(known);
+    expect(dropMember(left, 'a')).toBeNull();
   });
 
   it('has the same id whatever order its people are counted in', () => {

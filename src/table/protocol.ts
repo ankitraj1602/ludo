@@ -6,7 +6,7 @@
 // frames that are not JSON are the heartbeat: the phone sends the text "ping"
 // and gets "pong" straight back.
 
-import type { Level } from '../ai/bots';
+import { LEVEL_IDS, type Level } from '../ai/bots';
 import type { BotId } from '../ai/cast';
 import type { Action } from '../engine/game';
 import { canTeam, MAX_PLAYERS } from '../engine/game';
@@ -41,7 +41,18 @@ export const PID_LENGTH = 32;
 /** What the key is hashed with to give the player's id. The app and the server must agree on it. */
 export const pidText = (key: string): string => `ludo-nova:player:${key}`;
 
-const LEVELS: readonly string[] = ['easy', 'pro', 'legend'] satisfies Level[];
+/**
+ * Moving to another phone: the old phone is shown a number, the new one is given it (see server/src/player.ts).
+ * Digits only, like a room's number, and longer: this number opens a player's records, not a game.
+ */
+export const MOVE_LENGTH = 8;
+export const cleanMoveCode = (raw: string): string => raw.replace(/\D/g, '').slice(0, MOVE_LENGTH);
+/** How long the number is good for. */
+export const MOVE_MS = 10 * 60_000;
+/** What is moved is the player's key, name and records: a few kilobytes. More than this is not that. */
+export const MOVE_MOST = 24 * 1024;
+
+const LEVELS: readonly string[] = LEVEL_IDS;
 
 /** The computer players that fill a room's empty seats, in order. */
 export const ROOM_BOTS: readonly BotId[] = ['prof', 'rocky', 'dadi', 'mei', 'captain'];

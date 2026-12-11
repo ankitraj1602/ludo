@@ -33,13 +33,8 @@ export { threat };
 
 export type Level = 'easy' | 'pro' | 'legend';
 
-export const LEVELS: Record<Level, { name: string; blurb: string }> = {
-  easy: { name: 'Easy', blurb: 'Plays by instinct and misses things.' },
-  pro: { name: 'Pro', blurb: 'Thinks through your next roll. A fair fight.' },
-  legend: { name: 'Legend', blurb: 'Has studied thousands of games and forgives nothing.' },
-};
-
-export const LEVEL_IDS = Object.keys(LEVELS) as Level[];
+/** Weakest first. What each is called is in the catalogue of words (i18n). */
+export const LEVEL_IDS: readonly Level[] = ['easy', 'pro', 'legend'];
 
 // ------------------------------------------------------- board evaluation
 

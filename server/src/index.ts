@@ -11,6 +11,11 @@
 //
 //   /health          says the server is up, for whatever watches it
 //   /report          where the app sends an error it ran into (see src/report.ts)
+//   /privacy         what is kept about a player, for anyone to read (privacy.ts)
+//   /forget, /move   a player's own data: deleting it, taking it to another phone (player.ts)
+//
+// Once a day it is woken without anybody asking, to remove what has been kept
+// long enough (see `sweep` in player.ts).
 //
 // The Worker itself keeps nothing and decides nothing about a game. It runs for
 // a few milliseconds per connection, and the table takes it from there.
@@ -19,9 +24,12 @@ import { isFormat, isId, newId } from '../../src/matchmaking/protocol';
 import { CLOSE, CODE_LENGTH, cleanCode, PROTOCOL, type ServerMsg } from '../../src/table/protocol';
 import type { Setup } from '../../src/table/table';
 import { addressKey, COST } from './guard';
+import { allowed } from './limit';
 import { failure, log } from './log';
+import { player, sweep } from './player';
+import { privacyPage } from './privacy';
 import { clientReport, MAX_REPORT } from './report';
-import { type Env, matchmaker, PASS_HEADER, type Pass } from './shared';
+import { type Env, matchmakerFor, PASS_HEADER, type Pass } from './shared';
 
 // The two kinds of Durable Object. A Worker's main file may export these and its handlers, and nothing else.
 export { Guard } from './guesses';
@@ -53,25 +61,6 @@ function refuse(t: 'gone' | 'full' | 'busy'): Response {
   return new Response(null, { status: 101, webSocket: client });
 }
 
-/** Only one line in this many is written down about addresses that are over their allowance: an attack must not fill the log. */
-const LIMITED_LOG_RATE = 0.02;
-
-/**
- * Count this request against its address. Returns false if the address has
- * asked for too much lately. If the counting itself fails, the request is let
- * through: a broken counter must not close the game to everyone.
- */
-async function allowed(limiter: RateLimit, request: Request, cost: number, what: string): Promise<boolean> {
-  try {
-    const { success } = await limiter.limit({ key: addressKey(request.headers.get('CF-Connecting-IP')), delta: cost });
-    if (!success && Math.random() < LIMITED_LOG_RATE) log('warn', 'limited', { what, one_in: 1 / LIMITED_LOG_RATE });
-    return success;
-  } catch (err) {
-    log('error', 'limiter_failed', failure(err));
-    return true;
-  }
-}
-
 /** The app ran into an error and says so. It is written to the log, where errors are looked for. */
 async function report(request: Request, env: Env): Promise<Response> {
   // Sent from a web page on another address, which may only do that if told it may.
@@ -92,6 +81,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!where) return new Response('Ludo Nova game server\n');
   if (where === 'health' && which === undefined) return Response.json({ ok: true, protocol: PROTOCOL });
   if (where === 'report' && which === undefined) return report(request, env);
+  if (where === 'privacy' && which === undefined) return privacyPage(env);
+  if ((where === 'forget' || where === 'move') && extra === undefined) return player(request, env, where, which);
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
     return new Response('This address is for the game.\n', { status: 426 });
   if (extra !== undefined) return refuse('gone');
@@ -101,7 +92,8 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   if (where === 'play' && isFormat(which)) {
     const ticket = newId();
-    const reply = await matchmaker(env).join(which, ticket);
+    const { match, shard } = matchmakerFor(env, which);
+    const reply = await match.join(which, ticket, shard);
     if (!reply.ok) return new Response('No table\n', { status: 503 });
     const setup: Setup = { kind: 'open', format: which, lobby: reply.lobby, closes: Date.now() + reply.waitMs };
     return pass(env, request, `t:${reply.lobby}`, { setup, ticket });
@@ -158,5 +150,13 @@ export default {
       log('error', 'worker_failed', { path: new URL(request.url).pathname.split('/')[1] ?? '', ...failure(err) });
       return new Response('Something went wrong.\n', { status: 500 });
     }
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      sweep(env, Date.now()).catch((err) => {
+        log('error', 'sweep_failed', failure(err));
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;

@@ -788,6 +788,16 @@ select.input option {
   user-select: text;
   -webkit-user-select: text;
 }
+/* The longer number that moves a player to another phone: narrower digits, in two halves. */
+.code.long span {
+  width: 30px;
+  height: 48px;
+  border-radius: 9px;
+  font-size: 24px;
+}
+.code.long .gap {
+  margin-left: 10px;
+}
 
 .spinner {
   width: 34px;

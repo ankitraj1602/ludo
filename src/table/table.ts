@@ -215,6 +215,18 @@ export function upsertGroup(known: GroupWire | null, next: GroupWire): GroupWire
   return { id: next.id, members: next.members.map(({ pid, name }) => ({ pid, name })), table: next.table, score };
 }
 
+/**
+ * A group without one of its members: somebody who has had their data deleted.
+ * Null if that leaves nobody to be a group.
+ */
+export function dropMember(group: GroupWire, pid: string): GroupWire | null {
+  if (!group.members.some((m) => m.pid === pid)) return group;
+  const members = group.members.filter((m) => m.pid !== pid);
+  if (members.length < 2) return null;
+  const score = Object.fromEntries(Object.entries(group.score).filter(([whose]) => whose !== pid));
+  return { ...group, members, score };
+}
+
 /** Write a finished game on a group's scoreboard. */
 export function recordGame(group: GroupWire, played: string[], winners: string[]): GroupWire {
   const score = { ...group.score };
@@ -350,7 +362,36 @@ export class Table {
     });
   }
 
+  /**
+   * A player has had their data deleted (see server/src/player.ts): the group
+   * this table knows loses them. If that leaves nobody to be a group, the
+   * group's own room has nothing left to be for and closes: at once, or when
+   * the game that is on has been played to its end.
+   */
+  forget(pid: string, now: number): Output {
+    return this.run(now, () => {
+      const s = this.s;
+      if (!s.group?.members.some((m) => m.pid === pid)) return;
+      const left = dropMember(s.group, pid);
+      s.group = left ?? undefined;
+      // A room with a number has only a copy; the group's own room is told for itself.
+      if (s.kind !== 'group') return;
+      if (!left) {
+        if (!this.live) this.shut();
+        return;
+      }
+      this.all({ t: 'score', group: left });
+      if (!this.live) this.lobby();
+    });
+  }
+
   // ------------------------------------------------------------------- inside
+
+  /** The room is no more. Everybody in it is told and let go. */
+  private shut(): void {
+    for (const p of this.s.people) this.refuse(p.conn, 'gone');
+    this.s.people = [];
+  }
 
   private run(now: number, change: () => void): Output {
     this.now = now;
@@ -853,6 +894,8 @@ export class Table {
         this.out.effects.push({ type: 'groupResult', game: id, group: s.group, played, winners: won });
       }
     }
+    // A group's room whose group was deleted while they played (see `forget`).
+    if (s.kind === 'group' && !s.group) return this.shut();
     // The people still here are back in the room, where the one who runs it can start another game.
     // They sit as they did in the game: a connection that dropped for a moment does not cost anyone their place.
     const place = (pid: string) => (people.findIndex((x) => x.pid === pid) + people.length + 1) % (people.length + 1);

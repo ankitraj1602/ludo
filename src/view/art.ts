@@ -31,47 +31,8 @@ const ONE_IN = 6.5;
 
 export type ArtId = (typeof UP)[number][number] | (typeof DOWN)[number][number] | (typeof PLAIN)[number];
 
-/** What a drawing shows, in a word or two, for the card a tap on its square brings up. */
-export const ART_LABEL: Record<ArtId, string> = {
-  study: 'Study',
-  graduate: 'Pass with honours',
-  sapling: 'Plant a tree',
-  tree: 'Fruit for everyone',
-  brush: 'Brush your teeth',
-  smile: 'A bright smile',
-  piggy: 'Save your coins',
-  bicycle: 'A bicycle',
-  gift: 'Share',
-  heart: 'Loved by friends',
-  play: 'Play outside',
-  trophy: 'Win the cup',
-  apple: 'Eat fruit',
-  strong: 'Grow strong',
-  sleep: 'Oversleep',
-  latebus: 'Miss the bus',
-  sweets: 'Too many sweets',
-  toothache: 'Toothache',
-  phone: 'Too much phone',
-  lowbattery: 'No energy left',
-  litter: 'Litter',
-  dirty: 'A dirty street',
-  fight: 'Fight',
-  sad: 'A broken heart',
-  tap: 'Waste water',
-  dry: 'Nothing grows',
-  sun: 'Sun',
-  book: 'Book',
-  kite: 'Kite',
-  butterfly: 'Butterfly',
-  flower: 'Flower',
-  house: 'Home',
-  rainbow: 'Rainbow',
-  moon: 'Moon',
-  balloon: 'Balloons',
-  clock: 'Clock',
-};
-
-export const ART_IDS = Object.keys(ART_LABEL) as ArtId[];
+/** Every drawing. What each shows, in a word or two, is in the catalogue of words (i18n). */
+export const ART_IDS: readonly ArtId[] = [...UP.flat(), ...DOWN.flat(), ...PLAIN];
 
 // Each drawing is a file of its own beside the app, fetched when a board first needs it: none of them weighs on the start of the app.
 const files = import.meta.glob<string>('./art/*.svg', { eager: true, query: '?no-inline', import: 'default' });
