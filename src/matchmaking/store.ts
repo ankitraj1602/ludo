@@ -21,6 +21,17 @@ export interface Queue {
 }
 
 /**
+ * Whether two copies of a lobby say the same thing: the same table, with the
+ * same places given out. A store that keeps a copy in memory has to write the
+ * record again whenever they do not. Writing it only when a new table opens
+ * is not enough: the copy in memory can be lost at any time, and a table that
+ * was full would then be remembered with only its first player, and be
+ * handed to the next ones who come.
+ */
+export const sameLobby = (a: Lobby | null | undefined, b: Lobby | null | undefined): boolean =>
+  (a?.id ?? '') === (b?.id ?? '') && (a?.members.join() ?? '') === (b?.members.join() ?? '');
+
+/**
  * The database, as the service sees it: one record per key, changed in one
  * atomic step. Two requests for the same key must never both read the old
  * record, or two players would each be told they are first.

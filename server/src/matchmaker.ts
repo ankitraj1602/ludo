@@ -14,7 +14,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { type FormatId, type JoinReply, lobbyId, PROTOCOL } from '../../src/matchmaking/protocol';
 import { Matchmaker as Service, TUNING } from '../../src/matchmaking/service';
-import type { Queue, Store } from '../../src/matchmaking/store';
+import { type Queue, type Store, sameLobby } from '../../src/matchmaking/store';
 import type { Env } from './shared';
 
 const PREFIX = 'queue:';
@@ -34,7 +34,9 @@ export class Matchmaker extends DurableObject<Env> {
       const { next, result } = change(before ?? null);
       if (next) {
         queues.set(key, next);
-        if (next.lobby?.id !== before?.lobby?.id) await this.ctx.storage.put(PREFIX + key, next);
+        // Written whenever a place is given out or handed back, not only when a table opens: this object is put to
+        // sleep after a few quiet seconds, and what it wakes up with has to be what it knew.
+        if (!sameLobby(next.lobby, before?.lobby)) await this.ctx.storage.put(PREFIX + key, next);
       }
       return result;
     },

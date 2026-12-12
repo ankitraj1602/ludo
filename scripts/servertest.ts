@@ -422,6 +422,46 @@ async function main(): Promise<void> {
     check('the player is sent to play against computer players on their own phone', true);
   });
 
+  await scenario('Snakes & Ladders with anyone: two strangers at a table of four', async () => {
+    const a = await new Phone('Asha').connect('play/snakes');
+    const lobby = (await a.have('lobby')).lobby;
+    check(
+      'the table has four seats and says how long it waits',
+      lobby.kind === 'open' && lobby.settings.count === 4 && (lobby.waitMs ?? 0) > 3000,
+    );
+    const b = await new Phone('Ravi').connect('play/snakes');
+    await b.have('lobby');
+    console.log(`  waiting ${Math.round((lobby.waitMs ?? 0) / 1000)} s for the table to start with the two who came…`);
+    await sleep(lobby.waitMs ?? 0);
+    const starting = Promise.all([a, b].map((p) => p.next(['start'], 5000)));
+    a.say({ t: 'tick' });
+    const [start] = await starting;
+    check(
+      'it starts as Snakes & Ladders on the short board, with computer players in the two empty seats',
+      isSnakes(start.state) &&
+        start.state.mode === 'sprint' &&
+        start.board === 'snakes' &&
+        start.seats.map((s) => s.kind).join() === 'human,human,bot,bot',
+      start.seats.map((s) => s.kind).join(),
+    );
+    check('strangers are not told who each other is', start.drop && start.seats.every((s) => !s.pid));
+    const rolls = await play([a, b]);
+    check('it was played to the end', a.state?.phase === 'over' && b.state?.phase === 'over', `${rolls} rolls by the two people`);
+    check('the dice check out on both phones', (await a.diceHold()) && (await b.diceHold()));
+    const [ra, rb] = [await a.have('stats'), await b.have('stats')];
+    check(
+      'it is in the Snakes & Ladders record of each, as a game with anyone',
+      ra.family === 'snakes' &&
+        rb.family === 'snakes' &&
+        ra.standing.anyone[0] === 1 &&
+        ra.standing.table['4'][0] === 1 &&
+        rb.standing.played === 1,
+      JSON.stringify(ra.standing),
+    );
+    await sleep(300);
+    check('the table closes when the game is over', a.closed === 4000 && b.closed === 4000, `${a.closed} ${b.closed}`);
+  });
+
   await scenario('A table that has been asleep', async () => {
     const a = await new Phone('Asha').connect('play/duel');
     const b = await new Phone('Ravi').connect('play/duel');

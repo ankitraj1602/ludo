@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Action } from '../engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../engine/play';
 import { verifyGame } from '../fair';
+import type { FormatId } from '../matchmaking/protocol';
 import { type ClientMsg, PID_LENGTH, PROTOCOL, pidText, type ServerMsg, type StartMsg } from './protocol';
 import {
   type Deps,
@@ -134,7 +135,7 @@ class Room {
   }
 }
 
-const strangers = (format: 'duel' | 'table' = 'duel'): Room => new Room({ kind: 'open', format, lobby: 'lobby0000001', closes: 1_010_000 });
+const strangers = (format: FormatId = 'duel'): Room => new Room({ kind: 'open', format, lobby: 'lobby0000001', closes: 1_010_000 });
 
 async function diceHold(room: Room, conn: string): Promise<boolean> {
   const view = room.views.get(conn)!;
@@ -893,5 +894,93 @@ describe('Snakes & Ladders at a table', () => {
     // A game nobody has heard of is the usual one.
     room.say('a', { t: 'set', settings: { mode: 'chess', count: 4, teams: true, level: 'pro' } as never });
     expect(room.last('a', 'lobby')!.lobby.settings).toMatchObject({ mode: 'classic', teams: true });
+  });
+
+  it('is played with strangers at a table of four, which starts when it is full, and goes into their records', async () => {
+    const room = strangers('snakes');
+    for (const [conn, n] of [
+      ['a', 1],
+      ['b', 2],
+      ['c', 3],
+    ] as const)
+      room.hello(conn, n);
+    expect(room.views.size).toBe(0);
+    room.hello('d', 4);
+    const { start, state } = room.views.get('a')!;
+    expect(start).toMatchObject({ drop: true, board: 'snakes' });
+    expect(start.seats.map((s) => s.kind)).toEqual(['human', 'human', 'human', 'human']);
+    expect(start.seats.some((s) => s.pid)).toBe(false);
+    expect(isSnakes(state) && state.mode).toBe('sprint');
+
+    room.play(['a', 'b', 'c', 'd']);
+    expect(room.views.get('a')!.state.phase).toBe('over');
+    expect(await diceHold(room, 'd')).toBe(true);
+    const [{ played, tell }] = room.effect('result');
+    expect(played).toMatchObject({ family: 'snakes', who: 'anyone', table: '4' });
+    expect(played.players.filter((p) => p.won)).toHaveLength(1);
+    expect(Object.keys(tell)).toHaveLength(4);
+    // The table has done its work.
+    expect([...room.closed.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('starts with whoever has come when the wait is over, with computer players on the squares that are left', () => {
+    const room = strangers('snakes');
+    room.hello('a', 1);
+    room.hello('b', 2);
+    room.now += 10_000;
+    room.say('a', { t: 'tick' });
+    expect(room.views.get('a')!.start.seats.map((s) => s.kind)).toEqual(['human', 'human', 'bot', 'bot']);
+    room.play(['a', 'b']);
+    expect(room.views.get('b')!.state.phase).toBe('over');
+    // A game of two people and two computer players is a game at a table of four, for the two people.
+    const [{ played }] = room.effect('result');
+    expect(played).toMatchObject({ family: 'snakes', table: '4' });
+    expect(played.players.map((p) => p.pid)).toEqual([pid(1), pid(2)]);
+  });
+
+  it('rolls once for a stranger who lets the clock run out, puts them out the second time, and takes out one who leaves', () => {
+    const room = strangers('snakes');
+    for (const [conn, n] of [
+      ['a', 1],
+      ['b', 2],
+      ['c', 3],
+      ['d', 4],
+    ] as const)
+      room.hello(conn, n);
+    const seatOf = (conn: string): number => room.views.get(conn)!.start.you;
+    const first = ['a', 'b', 'c', 'd'].find((c) => seatOnTurn(room.views.get(c)!.state) === seatOf(c))!;
+    const others = ['a', 'b', 'c', 'd'].filter((c) => c !== first);
+    const before = squares(room, others[0]);
+
+    room.now += TIMING.strangerTurnMs;
+    room.say(others[0], { t: 'tick' });
+    // The server rolled for them: the turn has passed and nobody is out.
+    const view = (): AnyState => room.views.get(others[0])!.state;
+    expect(view().out).toEqual([]);
+    expect(seatOnTurn(view())).not.toBe(seatOf(first));
+    expect(room.views.get(others[0])!.log.at(-1)).toEqual({ type: 'roll' });
+    expect(squares(room, others[0])).not.toEqual(before);
+
+    // The others play until that player is on turn again, and again nothing comes.
+    for (let i = 0; i < 50 && view().phase !== 'over' && seatOnTurn(view()) !== seatOf(first); i++) room.step(others);
+    expect(view().phase).not.toBe('over');
+    room.now += TIMING.strangerTurnMs + 60_000;
+    room.say(others[0], { t: 'tick' });
+    expect(view().out).toEqual([seatOf(first)]);
+
+    // One of the others walks out: gone at once, and the two who are left play on.
+    room.say(others[1], { t: 'bye' });
+    expect(view().out).toEqual([seatOf(first), seatOf(others[1])]);
+    expect(view().phase).not.toBe('over');
+    room.play([others[0], others[2]]);
+    expect(view().phase).toBe('over');
+    const [{ played }] = room.effect('result');
+    expect(
+      played.players
+        .filter((p) => p.quit)
+        .map((p) => p.pid)
+        .sort(),
+    ).toEqual([first, others[1]].map((c) => pid('abcd'.indexOf(c) + 1)).sort());
+    expect(played.players.filter((p) => p.won).length).toBeLessThanOrEqual(1);
   });
 });

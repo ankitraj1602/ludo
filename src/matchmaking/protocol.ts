@@ -4,7 +4,7 @@
 // another part of the server (see table/table.ts), so the service never sees a
 // move and has nothing to run while a game is on.
 
-import type { ModeId } from '../engine/game';
+import type { PlayId } from '../engine/play';
 
 /** Raised whenever a request or reply changes shape, so an old app is told to update instead of misbehaving. */
 export const PROTOCOL = 1;
@@ -17,7 +17,9 @@ export const PROTOCOL = 1;
 export const FORMATS = {
   duel: { mode: 'rush', seats: 2 },
   table: { mode: 'rush', seats: 4 },
-} as const satisfies Record<string, { mode: ModeId; seats: number }>;
+  /** Snakes & Ladders on the short board: a few minutes a game, and as many at the table as play it at home. */
+  snakes: { mode: 'sprint', seats: 4 },
+} as const satisfies Record<string, { mode: PlayId; seats: number }>;
 
 export type FormatId = keyof typeof FORMATS;
 export const isFormat = (value: unknown): value is FormatId => typeof value === 'string' && Object.hasOwn(FORMATS, value);

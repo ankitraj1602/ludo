@@ -74,11 +74,19 @@ export function onlineScreen(app: Shell, prefill = ''): void {
     { class: 'group' },
     h('h3', {}, m.online.anyoneTitle),
     h('p', { class: 'fine left' }, m.online.anyoneText),
+    // One line for each game: its picture and name, and a button for each size of table.
+    h('label', {}, `🎲 ${m.games.ludo}`),
     h(
       'div',
       { class: 'row' },
       button('👤👤  2', () => app.anyone('duel'), prefill ? '' : 'primary big'),
       button('👥👥  4', () => app.anyone('table'), prefill ? '' : 'primary big'),
+    ),
+    h('label', {}, `🐍 ${m.games.snakes}`),
+    h(
+      'div',
+      { class: 'row' },
+      button('👥👥  4', () => app.anyone('snakes'), prefill ? '' : 'primary big'),
     ),
   );
   // The people played with before: one tap opens their room again, with no number to pass round.

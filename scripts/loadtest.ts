@@ -263,8 +263,11 @@ interface Work {
   /** Rows written to the database. */
   databaseRows: number;
 }
-/** A duel: matchmaking is asked once for each phone and told once that the table has closed, and notes the table opening and closing; the table is stored at the start and removed at the end; two records. */
-const DUEL: Work = { calls: 3, rows: 4, databaseRows: 2 };
+/**
+ * A duel: matchmaking is asked once for each phone and told once that the table has closed, and notes the table
+ * opening, the second place given out and the closing; the table is stored at the start and removed at the end; two records.
+ */
+const DUEL: Work = { calls: 3, rows: 5, databaseRows: 2 };
 /**
  * A room: the group's own room is told of the start and of the result, and each time writes the group and the day it
  * would lapse; two records, and one row for the two friends between them (the first time they meet, one more for its index).

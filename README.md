@@ -113,14 +113,14 @@ In a room, the person who has been there longest chooses the game and starts it.
 Matchmaking (`src/matchmaking/service.ts`, run by `server/src/matchmaker.ts`) only decides which table a player goes to.
 
 - **One request per player per game.** The player's phone connects once, to `/play/<format>`; the server asks matchmaking which table is filling and hands the connection to it. There is no polling.
-- **One small record per format.** Matchmaking remembers only the table that is filling right now and how busy the format has been.
+- **One small record per format.** Matchmaking remembers only the table that is filling right now and how busy the format has been. The record is written every time a place at that table is given out, so that it is right when the object wakes up again: Cloudflare puts an object to sleep after a few quiet seconds, and what it then knows is what it wrote.
 - **Room to grow.** Each format has its own matchmaking object, and can be given several (`MATCH_SHARDS` in `server/wrangler.jsonc`, 1 today): a player is sent to one of them at random, and a table's name says which one it came from, so that the table reports back to the right one. One object handles some hundreds of players a second, which is far more than a new game has; more than one only makes sense when a format is that busy, because every extra one splits the people waiting.
 - **Nothing runs between requests.** A table is not closed by a timer. It carries the time at which it closes.
 - **Empty seats go to computer players.** A table that does not fill in time starts anyway. The wait adapts: short when the format is busy, up to 15 seconds when it is quiet. Computer players in these games are labelled and play at Easy. A player nobody joined is sent to play the computer on their own phone, which needs no server at all.
 - **Somebody who leaves is not replaced.** Their tokens come off the board, their panel is stamped LEFT, and the last side still playing wins. A player who misses two turns in a row counts as having left, and so does one whose connection drops and is not back within 15 seconds.
 - **Strangers are told nothing about each other** but a name.
 
-There are two formats, both Quick games of Ludo: two players (`duel`) and four (`table`). Snakes & Ladders is played with friends or against the computer, not with strangers: a game of pure luck gives a ranking nothing to rank. Each format added splits the people waiting, so every one of them fills more slowly.
+There are three formats: a Quick game of Ludo for two players (`duel`) and for four (`table`), and Snakes & Ladders on the 36-square board for up to four (`snakes`). The same rules hold at all three: empty seats go to computer players, a seat left is a seat given up, and a player who misses two turns in a row is out (in Snakes & Ladders the server rolls for the first miss). Each format added splits the people waiting, so every one of them fills more slowly; that is why Snakes & Ladders has one table and not a choice of sizes and boards.
 
 ```
 npm run matchsim                                   # waits, table sizes and cost per player at six levels of traffic
