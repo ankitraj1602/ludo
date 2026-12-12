@@ -2,7 +2,7 @@
 // each game, and the pages below Me.
 
 import { LEVEL_IDS } from '../../ai/bots';
-import { BOT_IDS, CAST } from '../../ai/cast';
+import { BOT_IDS } from '../../ai/cast';
 import { groups } from '../../groups';
 import { m } from '../../i18n';
 import { kept, lastGame } from '../../kept';
@@ -16,13 +16,14 @@ import { type Cell, CODE_LENGTH, cleanCode, type Family, type FriendRecord, fami
 import { setTheme, THEME_IDS, theme } from '../../theme';
 import { sfx } from '../../view/audio';
 import { type Hearing, setVoice, unmute, voiceSettings } from '../../voice/settings';
+import { portrait } from '../art/faces';
 import { ludoArt } from '../art/ludo';
 import { snakesArt } from '../art/snakes';
 import { type Child, h, store } from '../dom';
 import { type IconId, icon } from '../icons';
 import { beatenAt } from '../records';
 import type { Shell } from '../shell';
-import { button, counts, kindLabel, MEDALS, nameInput, segmented } from '../widgets';
+import { button, counts, kindLabel, medal, nameInput, segmented } from '../widgets';
 import { groupCard } from './groups';
 
 const ART: Record<Family, (whole?: boolean) => SVGSVGElement> = { ludo: ludoArt, snakes: snakesArt };
@@ -275,14 +276,15 @@ export function statisticsScreen(app: Shell): void {
 /** Medals: the computer players, with the medals won against each of them. */
 export function medalsScreen(app: Shell): void {
   app.sheet(m.medals.title, () => app.me(), [
-    h('p', { class: 'fine left' }, m.medals.intro(LEVEL_IDS.map((level) => `${MEDALS[level]} ${m.levels[level]}`).join('  '))),
+    h('p', { class: 'fine left' }, m.medals.intro),
+    h('div', { class: 'medal-key' }, ...LEVEL_IDS.map((level) => h('span', {}, medal(level), m.levels[level]))),
     ...BOT_IDS.map((id) =>
       h(
         'button',
         { class: 'bot-pick wide', onclick: () => app.profile(id, () => app.medals()) },
-        h('span', { class: 'face' }, CAST[id].avatar),
+        h('span', { class: 'face' }, portrait(id)),
         h('span', {}, h('b', {}, m.cast[id].name), h('i', {}, m.cast[id].title)),
-        h('span', { class: 'medals' }, LEVEL_IDS.map((level) => (beatenAt(id).includes(level) ? MEDALS[level] : '▫️')).join('')),
+        h('span', { class: 'medals' }, ...LEVEL_IDS.map((level) => medal(level, beatenAt(id).includes(level)))),
       ),
     ),
     h('p', { class: 'fine left' }, m.medals.plans),

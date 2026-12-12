@@ -23,7 +23,10 @@ export const numbers = (from: number, to: number): Option<number>[] =>
 export const PLAYER_COUNTS = numbers(2, MAX_PLAYERS);
 
 const STARS: Record<Level, string> = { easy: '⭐', pro: '⭐⭐', legend: '⭐⭐⭐' };
-export const MEDALS: Record<Level, string> = { easy: '🥉', pro: '🥈', legend: '🥇' };
+/** The medal for beating a computer player at a level: bronze, silver or gold. One that is not won yet is an outline. */
+export function medal(level: Level, won = true): HTMLElement {
+  return h('span', { class: `medal ${level}${won ? ' won' : ''}` }, icon('medal'));
+}
 const MODE_ICONS: Record<ModeId, string> = { classic: '🏠', rush: '⏱️', surge: '⚡' };
 const TRACK_ICONS: Record<TrackId, string> = { climb: '🪜', sprint: '⏱️' };
 /** The two games, and the game each is opened with when a player switches to it. */

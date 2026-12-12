@@ -1034,23 +1034,61 @@ select.input option {
   min-height: 54px;
 }
 .medals {
-  font-size: 18px;
-  letter-spacing: 2px;
+  display: flex;
+  gap: 2px;
+}
+/* A medal: bronze, silver or gold when it is won, an outline until then. */
+.medal {
+  display: inline-grid;
+  place-items: center;
+  color: var(--mute);
+  opacity: 0.4;
+}
+.medal .ico {
+  width: 22px;
+  height: 22px;
+}
+.medal.won {
+  opacity: 1;
+}
+.medal.won.easy {
+  color: #cd8a4e;
+}
+.medal.won.pro {
+  color: #aab3c5;
+}
+.medal.won.legend {
+  color: #f0b92a;
+}
+.medal-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.medal-key span,
+.medal-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .face {
   width: 36px;
   height: 36px;
   flex: none;
   border-radius: 50%;
+  overflow: hidden;
   display: grid;
   place-items: center;
   background: var(--raised);
   font-size: 19px;
 }
 .face.big {
-  width: 64px;
-  height: 64px;
+  width: 84px;
+  height: 84px;
   font-size: 34px;
+  box-shadow: 0 0 0 3px var(--accent);
 }
 .seat-row .chip {
   min-height: 36px;
@@ -1368,15 +1406,16 @@ select.input option {
   appearance: none;
   border: 0;
   padding: 0;
-  font: inherit;
-  font-size: 20px;
-  font-weight: 400;
+  overflow: hidden;
   cursor: pointer;
   pointer-events: auto;
-  background: color-mix(in srgb, var(--c) 55%, var(--canvas));
+  box-shadow: 0 0 0 2.5px var(--c);
 }
-.six .avatar.bot {
-  font-size: 17px;
+/* The face of a computer player. It fills the round place it is put in. */
+.portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .who {
   min-width: 0;

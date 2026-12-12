@@ -10,10 +10,11 @@ import { botSeat, type SeatInfo } from '../../session';
 import { cleanName, type Family, familyOf, NAME_LENGTH } from '../../table/protocol';
 import { sfx } from '../../view/audio';
 import { SEAT_COLORS } from '../../view/scene';
+import { portrait } from '../art/faces';
 import { type Child, h, store } from '../dom';
 import { recordOf } from '../records';
 import type { Shell } from '../shell';
-import { button, check, FIRST, levelChoices, MEDALS, modePicker, numbers, PLAYER_COUNTS, segmented, teamLabel } from '../widgets';
+import { button, check, FIRST, levelChoices, medal, modePicker, numbers, PLAYER_COUNTS, segmented, teamLabel } from '../widgets';
 
 /** What the player last chose on the new-game screen. */
 interface Table {
@@ -147,7 +148,7 @@ export function setupScreen(app: Shell, kind: 'computer' | 'phone', family: Fami
                   title: m.setup.about(info.name),
                   onclick: () => app.profile(info.bot!, render),
                 },
-                h('span', { class: 'face' }, CAST[info.bot!].avatar),
+                h('span', { class: 'face' }, portrait(info.bot!)),
                 info.name,
               ),
             ),
@@ -225,7 +226,7 @@ export function profileScreen(app: Shell, id: BotId, back: () => void, dialog = 
     h(
       'div',
       { class: 'profile-head' },
-      h('span', { class: 'face big' }, who.avatar),
+      h('span', { class: 'face big' }, portrait(id)),
       h('div', {}, h('h2', {}, words.fullName), h('p', { class: 'blurb' }, `${words.title} · ${who.age} · ${words.from}`)),
     ),
     h('p', { class: 'story' }, words.story),
@@ -251,7 +252,7 @@ export function profileScreen(app: Shell, id: BotId, back: () => void, dialog = 
       ...LEVEL_IDS.flatMap((level) => {
         const tally = recordOf(id, level);
         return [
-          h('span', {}, `${tally.won ? MEDALS[level] : '▫️'} ${m.levels[level]}`),
+          h('span', { class: 'medal-line' }, medal(level, tally.won > 0), m.levels[level]),
           h(
             'span',
             { class: 'blurb' },

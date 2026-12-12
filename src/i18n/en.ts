@@ -104,10 +104,10 @@ const cast: Record<BotId, CastText> = {
     lose: 'I know where your tokens live.',
   },
   mei: {
-    name: 'Mei',
-    fullName: 'Mei Lin Tan',
+    name: 'Meera',
+    fullName: 'Meera Krishnan',
     title: 'The Racer',
-    from: 'Singapore',
+    from: 'Bengaluru, India',
     story:
       'A speedcubing finalist who times everything, including this game. She believes any match longer than eight minutes is a design flaw.',
     style: 'Sprints one token home at a time and accepts the risk.',
@@ -117,9 +117,9 @@ const cast: Record<BotId, CastText> = {
   },
   prof: {
     name: 'Prof',
-    fullName: 'Professor Ade Okoye',
+    fullName: 'Professor S. Venkat Iyer',
     title: 'The Strategist',
-    from: 'Ibadan, Nigeria',
+    from: 'Chennai, India',
     story:
       'Teaches probability and has logged every roll he has made since 2009. The spreadsheet says the dice owe him nothing, and he has made his peace with that.',
     style: 'Weighs every outcome of the next roll and rarely shows what he is planning.',
@@ -133,17 +133,17 @@ const cast: Record<BotId, CastText> = {
     title: 'The Trickster',
     from: 'Goa, India',
     story:
-      'A street magician who learned early that people watch the wrong hand. He changes plans often, and sometimes announces one he has no intention of following.',
+      'The youngest at the table. He does card tricks at every birthday party in his lane, and learned early that people watch the wrong hand. He changes plans often, and sometimes announces one he has no intention of following.',
     style: 'Switches between hunting, hiding and racing. His tells are not always true.',
     quote: 'Watch this hand. No, the other one.',
     win: 'And for my next trick…',
     lose: 'You were not supposed to see that.',
   },
   viktor: {
-    name: 'Viktor',
-    fullName: 'Viktor Maisuradze',
+    name: 'Bikash',
+    fullName: 'Bikash Mukherjee',
     title: 'The Avenger',
-    from: 'Tbilisi, Georgia',
+    from: 'Kolkata, India',
     story:
       'A retired chess coach and park-bench regular. He is polite and patient, and he keeps a small notebook with the name of everyone who has ever captured him.',
     style: 'Plays quietly until you capture him. After that you are the only player he sees.',
@@ -153,9 +153,9 @@ const cast: Record<BotId, CastText> = {
   },
   captain: {
     name: 'Captain',
-    fullName: 'Captain Elena Duarte',
+    fullName: 'Captain Leela Menon',
     title: 'The Leveller',
-    from: 'Lisbon, Portugal',
+    from: 'Kochi, India',
     story: 'Thirty years on cargo ships, where the crew had one rule: whoever is winning buys dinner. Nobody was allowed to win for long.',
     style: 'Always turns on whoever is in front, however friendly they were a moment ago.',
     quote: 'The tallest mast catches the wind first.',
@@ -163,15 +163,15 @@ const cast: Record<BotId, CastText> = {
     lose: 'You were ahead too long. My mistake.',
   },
   bruno: {
-    name: 'Bruno',
-    fullName: 'Bruno Carvalho',
+    name: 'Bunty',
+    fullName: 'Balwinder “Bunty” Singh',
     title: 'The Gambler',
-    from: 'Salvador, Brazil',
+    from: 'Delhi, India',
     story:
-      'A carnival drummer who brings every token out to dance and leaves them in the open. It works about one night in three, and those are the nights he talks about.',
+      'Plays the dhol at every wedding in his part of the city. He brings every token out to dance and leaves them in the open. It works about one night in three, and those are the nights he talks about.',
     style: 'Floods the board and takes risks nobody else would.',
     quote: 'If it is not risky, it is not a party.',
-    win: 'Did you hear that? That was the drums.',
+    win: 'Did you hear that? That was the dhol.',
     lose: 'Worth it. Same again?',
   },
 };
@@ -253,8 +253,7 @@ export const en = {
 
   medals: {
     title: 'Medals',
-    /** `list` is the three medals, each with the name of its level. */
-    intro: (list: string) => `Beat a computer player to win its medal: ${list}`,
+    intro: 'Beat a computer player to win its medal.',
     plans: 'In a game they sometimes show their plan: 🎯 chasing you, 🛡️ staying safe, 💨 running home. Not all of them tell the truth.',
   },
 

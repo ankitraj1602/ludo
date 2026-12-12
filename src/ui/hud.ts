@@ -2,7 +2,7 @@
 // board, the bar under it that says whose turn it is and rolls the die, voice
 // notes and reactions, toasts, and the result card.
 
-import { type BotId, CAST } from '../ai/cast';
+import type { BotId } from '../ai/cast';
 import { winChances } from '../ai/features';
 import { homeCount } from '../engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, ranking } from '../engine/play';
@@ -12,6 +12,7 @@ import type { SeatInfo } from '../session';
 import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type ScreenRect, SEAT_COLORS } from '../view/scene';
+import { portrait } from './art/faces';
 import { type Child, h } from './dom';
 import { type IconId, icon } from './icons';
 
@@ -370,7 +371,7 @@ export class Hud {
         title: m.setup.about(info.name),
         onclick: () => handlers.onBot?.(bot),
       },
-      CAST[bot].avatar,
+      portrait(bot),
     );
   }
 
