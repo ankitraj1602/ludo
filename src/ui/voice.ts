@@ -230,8 +230,8 @@ export class VoiceDesk {
     this.shell.dialog(
       h('div', { class: 'voice-pic' }, '🎤'),
       h('h2', {}, m.voice.fromStranger(info.name)),
-      button(m.voice.listen, () => answer(true), 'primary'),
-      button(m.voice.notStrangers, () => answer(false)),
+      button(m.voice.listen, () => answer(true), 'primary', 'sound'),
+      button(m.voice.notStrangers, () => answer(false), '', 'micOff'),
       h('p', { class: 'fine' }, m.voice.changeLater),
     );
   }
@@ -271,25 +271,35 @@ export class VoiceDesk {
     if (!table || !info || !id) return [];
     const muted = isMuted(id);
     const nodes = [
-      button(muted ? m.voice.unmute : m.voice.mute, () => {
-        if (muted) unmute(id);
-        else mute(id, info.name);
-        this.hud.setMuted(seat, !muted);
-        done();
-      }),
+      button(
+        muted ? m.voice.unmute : m.voice.mute,
+        () => {
+          if (muted) unmute(id);
+          else mute(id, info.name);
+          this.hud.setMuted(seat, !muted);
+          done();
+        },
+        '',
+        muted ? 'sound' : 'mute',
+      ),
       h('p', { class: 'fine' }, m.voice.muteNote),
     ];
     if (table.strangers && this.spoke.has(seat) && !this.reported.has(seat)) {
       nodes.push(
-        button(m.voice.report, () => {
-          this.reported.add(seat);
-          table.report(seat);
-          // Whoever reports somebody does not want to hear them again either.
-          mute(id, info.name);
-          this.hud.setMuted(seat, true);
-          done();
-          this.shell.flash(m.voice.reported);
-        }),
+        button(
+          m.voice.report,
+          () => {
+            this.reported.add(seat);
+            table.report(seat);
+            // Whoever reports somebody does not want to hear them again either.
+            mute(id, info.name);
+            this.hud.setMuted(seat, true);
+            done();
+            this.shell.flash(m.voice.reported);
+          },
+          '',
+          'flag',
+        ),
         h('p', { class: 'fine' }, m.voice.reportNote),
       );
     }

@@ -1,4 +1,6 @@
-// In-game overlay: the four player panels, toasts, reactions and the result card.
+// In-game overlay: the buttons along the top, the players' panels round the
+// board, the bar under it that says whose turn it is and rolls the die, voice
+// notes and reactions, toasts, and the result card.
 
 import { type BotId, CAST } from '../ai/cast';
 import { winChances } from '../ai/features';
@@ -11,6 +13,7 @@ import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type ScreenRect, SEAT_COLORS } from '../view/scene';
 import { type Child, h } from './dom';
+import { type IconId, icon } from './icons';
 
 // Where each player's panel sits, going clockwise from the viewer's own seat.
 const SLOTS: Record<number, string[]> = {
@@ -19,9 +22,9 @@ const SLOTS: Record<number, string[]> = {
 };
 const EMOTES = ['👍', '😂', '😮', '😭', '🔥', '🙏'];
 /** Heights in CSS pixels of the things drawn above and below the board; styles.css lays them out to match. */
-const BAR = 46;
+const BAR = 54;
 const PANEL_ROW = 64;
-const EMOTE_BAR = 58;
+const TURN_BAR = 72;
 /** From this width up the top bar's buttons fit between the two top panels instead of above them. */
 const WIDE = 560;
 
@@ -46,8 +49,13 @@ export interface VoiceHandlers {
 /** How far the thumb slides from the microphone button, in CSS pixels, before letting go cancels the note. */
 const SLIDE_AWAY = 70;
 
+/** What the player whose turn it is has to do: roll the die, or choose which piece to move. */
+export type Ask = 'roll' | 'pick';
+
 export interface HudHandlers {
   onLeave: () => void;
+  /** The button that rolls the die was pressed. */
+  onRoll: () => void;
   onEmote?: (emoji: string) => void;
   /** The player tapped a bot's picture. */
   onBot?: (bot: BotId) => void;
@@ -61,10 +69,9 @@ interface Panel {
   root: HTMLElement;
   pips: HTMLElement;
   chance: HTMLElement;
-  status: HTMLElement;
   sub: HTMLElement;
   /** What the line under the name says while nothing is wrong. */
-  about: string;
+  about: (string | Node)[];
 }
 
 /** A square of the Snakes & Ladders board, as a card or a toast shows it. */
@@ -77,6 +84,9 @@ export interface SquareCard {
   tone?: 'up' | 'down';
 }
 
+/** What takes a pawn from one square to another in Snakes & Ladders. */
+export type Way = 'snake' | 'ladder';
+
 const PEEK_MS = 2600;
 
 export class Hud {
@@ -87,11 +97,14 @@ export class Hud {
   private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
-  /** Rows of panels above the board, and whether the emote bar is shown below it. */
+  /** Rows of panels above the board. */
   private rowsAbove = 1;
-  private hasEmotes = false;
+  /** The bar under the board: its button, and the words and the colour on it. */
+  private turnBar: { button: HTMLButtonElement; picture: HTMLElement; label: HTMLElement } | null = null;
   private handlers: HudHandlers | null = null;
   private viewSeat = 0;
+  /** Whose turn the bar under the board shows. */
+  private turn = -1;
   private mic: HTMLElement | null = null;
   /** Takes the microphone button away, letting go of a note that is being recorded. */
   private dropMic: () => void = () => {};
@@ -104,7 +117,6 @@ export class Hud {
     this.seats = seats;
     this.toWin = isSnakes(state) ? 0 : state.rules.tokensToWin;
     this.rowsAbove = arms === 6 ? 2 : 1;
-    this.hasEmotes = !!handlers.onEmote;
     this.handlers = handlers;
     this.viewSeat = viewSeat;
     this.panels.clear();
@@ -115,17 +127,15 @@ export class Hud {
       const corner = SLOTS[arms][(info.seat - viewSeat + arms) % arms];
       const pips = h('div', { class: 'pips' });
       const chance = h('span', { class: 'chance', title: m.hud.chance });
-      const status = h('div', { class: 'status' });
       const about = this.subtitle(info, state, viewSeat);
-      const sub = h('div', { class: 'sub' }, about);
+      const sub = h('div', { class: 'sub' }, ...about);
       const root = h(
         'div',
         { class: `panel ${corner}`, style: `--c:${SEAT_COLORS[info.seat]}` },
         this.avatar(info, handlers),
-        // The hint ("Tap to roll") takes the place of the line under the name, so it can never end up under another control.
-        h('div', { class: 'who' }, h('div', { class: 'name' }, info.name), sub, status, h('div', { class: 'meta' }, pips, chance)),
+        h('div', { class: 'who' }, h('div', { class: 'name' }, info.name), sub, h('div', { class: 'meta' }, pips, chance)),
       );
-      this.panels.set(info.seat, { root, pips, chance, status, sub, about });
+      this.panels.set(info.seat, { root, pips, chance, sub, about });
       nodes.push(root);
     }
     this.note = h('div', { class: 'banner', hidden: true });
@@ -134,7 +144,7 @@ export class Hud {
     const speedBtn = h(
       'button',
       {
-        class: 'chip',
+        class: 'tool',
         title: m.hud.speed,
         onclick: () => {
           fast = !fast;
@@ -146,49 +156,90 @@ export class Hud {
     );
     // Sound on, and off. A game with voice notes has a state between the two: sound on, but no voice notes in this game.
     const voice = handlers.voice;
-    const levels = voice ? ['🔊', '🔕', '🔇'] : ['🔊', '🔇'];
+    const levels: IconId[] = voice ? ['sound', 'micOff', 'mute'] : ['sound', 'mute'];
     let level = sfx.isMuted() ? levels.length - 1 : 0;
     const soundBtn = h(
       'button',
       {
-        class: 'chip',
+        class: 'tool',
         title: m.hud.sound,
+        'aria-label': m.hud.sound,
         onclick: () => {
           level = (level + 1) % levels.length;
           const off = level === levels.length - 1;
           sfx.setMuted(off);
-          soundBtn.textContent = levels[level];
+          soundBtn.replaceChildren(icon(levels[level]));
           if (!voice) return;
           voice.onQuiet(level > 0);
           this.toast(off ? m.voice.soundOff : level ? m.voice.soundOnly : m.voice.soundOn);
         },
       },
-      levels[level],
+      icon(levels[level]),
     );
     nodes.push(
       h(
         'div',
         { class: 'topbar' },
-        h('button', { class: 'chip', onclick: handlers.onLeave }, m.hud.leave),
+        h('button', { class: 'tool', title: m.hud.leave, 'aria-label': m.hud.leave, onclick: handlers.onLeave }, icon('leave')),
         h('div', { class: 'spacer' }),
         speedBtn,
         soundBtn,
       ),
     );
 
+    // Under the board: whose turn it is, as a button that rolls the die when the turn is this phone's. Beside it,
+    // in a game with people on other phones, the microphone and the reactions.
     this.mic = null;
     this.dropMic = () => {};
+    const picture = h('span', { class: 'picture' });
+    const label = h('span', { class: 'label' });
+    const button = h(
+      'button',
+      {
+        class: 'roll wait',
+        disabled: true,
+        onclick: () => {
+          if (button.classList.contains('go')) handlers.onRoll();
+        },
+      },
+      picture,
+      label,
+    );
+    this.turnBar = { button, picture, label };
+    const bar = h('div', { class: 'turn-bar' }, button);
     if (handlers.onEmote) {
-      const speak = voice?.canSpeak ? this.micButton(voice) : [];
-      nodes.push(
-        h(
-          'div',
-          { class: speak.length ? 'emotes voiced' : 'emotes' },
-          ...EMOTES.map((e) => h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e)),
-          ...speak,
+      const tray = h(
+        'div',
+        { class: 'emote-tray', hidden: true },
+        ...EMOTES.map((e) =>
+          h(
+            'button',
+            {
+              class: 'emote-btn',
+              onclick: () => {
+                tray.hidden = true;
+                handlers.onEmote!(e);
+              },
+            },
+            e,
+          ),
         ),
       );
+      const open = h(
+        'button',
+        {
+          class: 'tool tall',
+          title: m.hud.reactions,
+          'aria-label': m.hud.reactions,
+          onclick: () => {
+            tray.hidden = !tray.hidden;
+          },
+        },
+        icon('smile'),
+      );
+      bar.append(...(voice?.canSpeak ? this.micButton(voice) : []), open, tray);
     }
+    nodes.push(bar);
     clearTimeout(this.peekTimer);
     this.peekBox.hidden = true;
     nodes.push(this.toasts, this.peekBox, this.note);
@@ -209,7 +260,12 @@ export class Hud {
     let from: { x: number; y: number } | null = null;
     let away = false;
     const ring = h('span', { class: 'ring' });
-    const mic = h('button', { class: 'mic', title: m.voice.hold, 'aria-label': m.voice.title }, ring, h('span', { class: 'glyph' }, '🎤'));
+    const mic = h(
+      'button',
+      { class: 'mic', title: m.voice.hold, 'aria-label': m.voice.title },
+      ring,
+      h('span', { class: 'glyph' }, icon('mic')),
+    );
     const let_go = (cancel: boolean) => {
       if (!from) return;
       from = null;
@@ -242,7 +298,6 @@ export class Hud {
     this.dropMic = () => {
       let_go(true);
       this.mic = null;
-      mic.parentElement?.classList.remove('voiced');
       const who = mic.previousElementSibling;
       if (who?.classList.contains('voice-to')) who.remove();
       mic.remove();
@@ -251,16 +306,16 @@ export class Hud {
     const who = h(
       'button',
       {
-        class: 'chip voice-to',
+        class: 'tool tall voice-to',
         title: m.voice.toAll,
         onclick: () => {
           team = !team;
-          who.textContent = team ? '🤝' : '👥';
+          who.replaceChildren(icon(team ? 'friends' : 'everyone'));
           who.title = team ? m.voice.toTeam : m.voice.toAll;
           this.toast(team ? m.voice.toTeam : m.voice.toAll);
         },
       },
-      '👥',
+      icon('everyone'),
     );
     return [who, mic];
   }
@@ -271,7 +326,7 @@ export class Hud {
     if (!mic) return;
     mic.className = `mic ${state}`;
     mic.style.setProperty('--ms', `${ms}ms`);
-    mic.querySelector('.glyph')!.textContent = state === 'off' ? '🚫' : '🎤';
+    mic.querySelector('.glyph')!.replaceChildren(icon(state === 'off' ? 'micOff' : 'mic'));
   }
 
   /** A player's voice note is playing, or has stopped. Their panel shows a speaker, which stays to be tapped for the note again. */
@@ -280,12 +335,18 @@ export class Hud {
     if (!panel) return;
     panel.root.classList.toggle('speaking', on);
     if (panel.root.querySelector('.speaker')) return;
-    panel.root.append(h('button', { class: 'speaker', title: m.voice.again, onclick: () => this.handlers?.voice?.onReplay(seat) }, '🔊'));
+    panel.root.append(
+      h('button', { class: 'speaker', title: m.voice.again, onclick: () => this.handlers?.voice?.onReplay(seat) }, icon('sound')),
+    );
   }
 
   /** Mark a player this phone does not want to hear. */
   setMuted(seat: number, muted: boolean): void {
-    this.panels.get(seat)?.root.classList.toggle('muted', muted);
+    const root = this.panels.get(seat)?.root;
+    if (!root) return;
+    root.classList.toggle('muted', muted);
+    root.querySelector('.muted-mark')?.remove();
+    if (muted) root.append(h('span', { class: 'muted-mark' }, icon('mute')));
   }
 
   /** A message across the top of the game for as long as something is being sorted out. Null takes it away. */
@@ -313,18 +374,18 @@ export class Hud {
     );
   }
 
-  private subtitle(info: SeatInfo, state: AnyState, viewSeat: number): string {
+  private subtitle(info: SeatInfo, state: AnyState, viewSeat: number): (string | Node)[] {
     const team = inTeams(state) ? `${info.seat % 2 === 0 ? m.hud.teamA : m.hud.teamB} · ` : '';
-    // In Snakes & Ladders a computer player has no level: there is nothing to be good at.
-    if (info.kind === 'bot') return `${team}🤖${info.level && !isSnakes(state) ? ` ${m.levels[info.level]}` : ''}`;
+    // A computer player is marked by a drawing. In Snakes & Ladders it has no level: there is nothing to be good at.
+    if (info.kind === 'bot') return [team, icon('computer'), info.level && !isSnakes(state) ? m.levels[info.level] : ''];
     // With several people on one phone, only the seat the board is turned towards is 'You'.
-    return `${team}${info.owner !== 'local' ? m.hud.online : info.seat === viewSeat ? m.hud.you : m.hud.onThisPhone}`;
+    return [`${team}${info.owner !== 'local' ? m.hud.online : info.seat === viewSeat ? m.hud.you : m.hud.onThisPhone}`];
   }
 
   /**
    * Space the board must leave free, in CSS pixels, when the panels sit above
    * and below it: the top bar and the panel rows above, one panel row and the
-   * emote bar below, plus the device's own safe areas.
+   * bar of the turn below, plus the device's own safe areas.
    */
   insets(): { top: number; bottom: number } {
     const style = getComputedStyle(this.root);
@@ -332,7 +393,7 @@ export class Hud {
     const safeBottom = parseFloat(style.paddingBottom) || 0;
     const panels = this.rowsAbove * PANEL_ROW;
     const above = window.innerWidth >= WIDE ? Math.max(BAR, panels) : BAR + panels;
-    return { top: safeTop + above + 16, bottom: safeBottom + PANEL_ROW + (this.hasEmotes ? EMOTE_BAR : 0) + 16 };
+    return { top: safeTop + above + 16, bottom: safeBottom + PANEL_ROW + TURN_BAR + 12 };
   }
 
   /** Tell the panels where the board is on screen, so they can sit right against it. */
@@ -362,21 +423,44 @@ export class Hud {
     }
   }
 
+  /** Whose turn it is now; -1 when it is nobody's, because the game is over. */
   setTurn(seat: number): void {
-    for (const [s, panel] of this.panels) {
-      panel.root.classList.toggle('active', s === seat);
-      this.setHint(panel, '');
-    }
+    for (const [s, panel] of this.panels) panel.root.classList.toggle('active', s === seat);
+    this.showTurn(seat, null);
   }
 
-  hint(seat: number, text: string): void {
-    const panel = this.panels.get(seat);
-    if (panel) this.setHint(panel, text);
+  /** The player on this phone whose turn it is has something to do. */
+  ask(seat: number, what: Ask): void {
+    this.showTurn(seat, what);
   }
 
-  private setHint(panel: Panel, text: string): void {
-    panel.status.textContent = text;
-    panel.root.classList.toggle('hinting', !!text);
+  /** What was asked for has been done, or cannot be done any more. */
+  asked(): void {
+    this.showTurn(this.turn, null);
+  }
+
+  /**
+   * The bar under the board. It always says whose turn it is, in that player's
+   * colour. When this phone has to roll it is the button to roll with, large
+   * and near the thumb; when a piece has to be chosen it says so.
+   */
+  private showTurn(seat: number, what: Ask | null): void {
+    this.turn = seat;
+    const bar = this.turnBar;
+    if (!bar) return;
+    const info = this.seats.find((s) => s.seat === seat);
+    bar.button.hidden = !info;
+    if (!info) return;
+    // With one person on this phone their turn can be called theirs; among several, only a name says whose it is.
+    const here = this.seats.filter((s) => s.kind === 'human' && s.owner === 'local');
+    const mine = here.length === 1 && here[0].seat === seat;
+    bar.button.className = `roll ${what === 'roll' ? 'go' : what === 'pick' ? 'choose' : 'wait'}`;
+    bar.button.disabled = what !== 'roll';
+    bar.button.style.setProperty('--c', SEAT_COLORS[seat]);
+    bar.picture.replaceChildren(what === 'roll' ? icon('die') : what === 'pick' ? icon('pawn') : h('i', { class: 'dot' }));
+    const who = mine ? m.hud.yourTurn : info.name;
+    bar.label.textContent =
+      what === 'roll' ? (mine ? m.hud.roll : `${info.name} · ${m.hud.roll}`) : what === 'pick' ? m.hud.pickToken : who;
   }
 
   /** Mark a player who is out of the game: greyed, struck through and stamped, so nobody waits for them. */
@@ -387,7 +471,6 @@ export class Hud {
     panel.root.classList.remove('active', 'away');
     panel.sub.textContent = m.hud.left;
     panel.chance.textContent = '';
-    this.setHint(panel, '');
     panel.root.append(h('span', { class: 'left-stamp' }, m.hud.leftStamp));
     // Whoever is out of the game has no more to say in it.
     if (seat === this.viewSeat) this.dropMic();
@@ -399,7 +482,7 @@ export class Hud {
     if (!panel || !this.handlers) return;
     panel.root.firstElementChild?.replaceWith(this.avatar(info, this.handlers));
     panel.about = this.subtitle(info, state, this.viewSeat);
-    panel.sub.textContent = panel.about;
+    panel.sub.replaceChildren(...panel.about);
   }
 
   /** Show whether a person's phone is connected: fine, lost and expected back, or gone with a bot playing for them. */
@@ -407,7 +490,7 @@ export class Hud {
     const panel = this.panels.get(seat);
     if (!panel || panel.root.classList.contains('left')) return;
     panel.root.classList.toggle('away', link !== 'ok');
-    panel.sub.textContent = link === 'lost' ? m.hud.connecting : link === 'cover' ? m.hud.covering : panel.about;
+    panel.sub.replaceChildren(...(link === 'lost' ? [m.hud.connecting] : link === 'cover' ? [m.hud.covering] : panel.about));
   }
 
   toast(text: string): void {
@@ -422,16 +505,16 @@ export class Hud {
   }
 
   /** A pawn went up a ladder or down a snake. Drawings and digits only: it reads the same in every language. */
-  travel(sign: string, from: SquareCard, to: SquareCard): void {
+  travel(by: Way, from: SquareCard, to: SquareCard): void {
     const drawing = (card: SquareCard) => card.picture && h('img', { src: card.picture, alt: '' });
-    this.say('toast travel', drawing(from), String(from.square), sign, String(to.square), drawing(to));
+    this.say(`toast travel ${by}`, drawing(from), String(from.square), icon(by), String(to.square), drawing(to));
   }
 
   /**
    * A closer look at a square of the board, or at the two a ladder or a snake joins. It goes by itself, and is
    * shown in the half of the screen that was not tapped, so that it does not cover the squares it is about.
    */
-  peek(cards: SquareCard[], sign: string | null, high: boolean): void {
+  peek(cards: SquareCard[], by: Way | null, high: boolean): void {
     const figures = cards.map((card) =>
       h(
         'figure',
@@ -445,7 +528,9 @@ export class Hud {
         card.label && h('figcaption', {}, card.label),
       ),
     );
-    this.peekBox.replaceChildren(...(sign && figures.length === 2 ? [figures[0], h('span', { class: 'go' }, sign), figures[1]] : figures));
+    this.peekBox.replaceChildren(
+      ...(by && figures.length === 2 ? [figures[0], h('span', { class: `go ${by}` }, icon(by)), figures[1]] : figures),
+    );
     this.peekBox.className = `peek ${high ? 'below' : 'above'}`;
     this.peekBox.hidden = false;
     clearTimeout(this.peekTimer);
@@ -467,37 +552,49 @@ export class Hud {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     // With one person on this phone the result can be said to them directly, which names alone cannot do among strangers.
     const mine = this.seats.filter((s) => s.kind === 'human' && s.owner === 'local');
-    const title =
-      mine.length === 1 && state.winners.includes(mine[0].seat)
-        ? state.winners.length > 1
-          ? m.hud.teamWins
-          : m.hud.youWin
-        : m.hud.wins(state.winners.map(name));
-    const reached = (seat: number): string => {
-      if (isSnakes(state)) return `▦ ${state.players.find((x) => x.seat === seat)?.at ?? 0}`;
+    const me = mine.length === 1 ? mine[0].seat : -1;
+    const won = state.winners.includes(me);
+    const title = won ? (state.winners.length > 1 ? m.hud.teamWins : m.hud.youWin) : m.hud.wins(state.winners.map(name));
+    const order = ranking(state);
+    // Whoever did not win is told where they came. Between two sides there is nothing to tell but who won.
+    const place = me >= 0 && !won && !inTeams(state) && !hasLeft(state, me) ? order.indexOf(me) + 1 : 0;
+    const reached = (seat: number): Child => {
+      // In Snakes & Ladders, the square the pawn stands on, drawn as a square.
+      if (isSnakes(state)) return h('b', { class: 'at' }, String(state.players.find((x) => x.seat === seat)?.at ?? 0));
       return m.hud.home(homeCount(state, state.players.find((x) => x.seat === seat)!));
     };
-    const rows = ranking(state).map((seat, i) => {
+    const rows = order.map((seat, i) => {
       const left = hasLeft(state, seat);
       return h(
         'div',
-        { class: left ? 'rank gone' : 'rank', style: `--c:${SEAT_COLORS[seat]}` },
-        h('span', { class: 'place' }, left ? '🚪' : state.winners.includes(seat) ? '🏆' : `${i + 1}`),
+        { class: `rank${left ? ' gone' : ''}${seat === me ? ' me' : ''}`, style: `--c:${SEAT_COLORS[seat]}` },
+        h('span', { class: 'place' }, left ? icon('leave') : state.winners.includes(seat) ? icon('trophy') : `${i + 1}`),
         h('span', { class: 'dot' }),
         h('span', { class: 'rname' }, name(seat)),
-        h('span', { class: 'rhome' }, left ? 'Left' : reached(seat)),
+        h('span', { class: 'rhome' }, left ? m.hud.left : reached(seat)),
       );
     });
     this.root.append(
       h(
         'div',
         { class: 'screen' },
-        h('div', { class: 'card result' }, h('h2', {}, title), ...rows, ...extra, h('div', { class: 'row' }, ...actions)),
+        h(
+          'div',
+          { class: 'card result' },
+          // The winner's colour, with the cup in it: lit up when the cup is this player's.
+          h('div', { class: won ? 'crest won' : 'crest', style: `--c:${SEAT_COLORS[state.winners[0] ?? 0]}` }, icon('trophy')),
+          h('h2', {}, title),
+          place > 0 && h('p', { class: 'tag' }, m.hud.yourPlace(place)),
+          ...rows,
+          ...extra,
+          h('div', { class: 'row' }, ...actions),
+        ),
       ),
     );
   }
 
   clear(): void {
+    this.turnBar = null;
     this.panels.clear();
     this.root.replaceChildren();
   }

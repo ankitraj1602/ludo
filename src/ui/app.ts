@@ -61,7 +61,7 @@ import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
 import { VoiceDesk } from './voice';
-import { button, flash, kindLabel, myName } from './widgets';
+import { button, counts, flash, kindLabel, myName } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
@@ -368,6 +368,7 @@ export class App implements Shell, Host {
     this.voice.close();
     this.hud.mount(o.seats, o.viewSeat, o.state, {
       onLeave: () => this.confirmLeave(),
+      onRoll: () => this.session?.roll(),
       onEmote: o.role === 'local' ? undefined : (emoji) => this.session?.sendEmote(emoji),
       onBot: (id) => this.profile(id, () => this.dismiss(), true),
       onPerson: (seat) => this.person(seat),
@@ -427,7 +428,7 @@ export class App implements Shell, Host {
     this.dialog(
       h('h2', {}, m.game.waitingTitle),
       h('p', { class: 'tag' }, kindLabel(waiting)),
-      button(m.game.goOn, () => this.continueGame(), 'primary'),
+      button(m.game.goOn, () => this.continueGame(), 'primary', 'go'),
       button(m.game.fresh, fresh),
       h('p', { class: 'fine' }, m.game.freshNote),
     );
@@ -454,12 +455,12 @@ export class App implements Shell, Host {
     this.dialog(
       h('h2', {}, m.game.leaveTitle),
       note ? h('p', { class: 'fine' }, note) : null,
-      several ? button(m.game.someoneGoes, () => this.whoGoes()) : null,
+      several ? button(m.game.someoneGoes, () => this.whoGoes(), '', 'friends') : null,
       h(
         'div',
         { class: 'row' },
         button(m.game.stay, () => this.dismiss(), 'ghost'),
-        button(m.game.leave, () => this.home(), 'primary'),
+        button(m.game.leave, () => this.home(), 'primary', 'leave'),
       ),
     );
   }
@@ -487,9 +488,9 @@ export class App implements Shell, Host {
     const standIn = BOT_IDS.find((id) => !seated.includes(id)) ?? BOT_IDS[0];
     this.dialog(
       h('h2', {}, m.game.howGoes(info.name)),
-      button(m.game.takeOut, () => done(session.takeOut(info.seat)), 'primary'),
+      button(m.game.takeOut, () => done(session.takeOut(info.seat)), 'primary', 'leave'),
       h('p', { class: 'fine' }, m.game.takeOutNote),
-      button(m.game.computerPlays, () => done(session.handOver(info.seat, standIn, STAND_IN_LEVEL))),
+      button(m.game.computerPlays, () => done(session.handOver(info.seat, standIn, STAND_IN_LEVEL)), '', 'computer'),
       button(m.back, () => this.dismiss(), 'ghost'),
     );
   }
@@ -585,9 +586,9 @@ export class App implements Shell, Host {
     const verify = h('p', { class: 'fine verify' });
 
     const actions = [button(m.game.done, () => this.home(), 'ghost')];
-    if (this.again) actions.push(button(m.game.again, () => this.again?.(), 'primary'));
-    else if (role === 'online') actions.push(button(m.game.ourRoom, () => this.net.backToRoom(), 'primary'));
-    else if (this.rematch) actions.push(button(m.game.rematch, () => this.rematch?.(), 'primary'));
+    if (this.again) actions.push(button(m.game.again, () => this.again?.(), 'primary', 'again'));
+    else if (role === 'online') actions.push(button(m.game.ourRoom, () => this.net.backToRoom(), 'primary', 'room'));
+    else if (this.rematch) actions.push(button(m.game.rematch, () => this.rematch?.(), 'primary', 'again'));
     this.hud.result(
       state,
       [lastWord(rivals, state.winners[0], won), record, scores, diceReport(session.seats, session.rolls), verify].filter(
@@ -696,7 +697,7 @@ export class App implements Shell, Host {
       line.node.textContent = m.game.versus(friend.name, mine, theirs);
     } else {
       const { played, won } = record[line.family];
-      line.node.textContent = m.game.tally(played, won);
+      line.node.replaceChildren(counts(played, won));
     }
   }
 
@@ -736,7 +737,11 @@ export class App implements Shell, Host {
         'div',
         { class: 'row' },
         button(m.online.menu, () => this.home(), 'ghost'),
-        again ? button(m.game.again, again, 'primary') : group ? button(m.game.ourRoom, () => this.openGroup(group), 'primary') : null,
+        again
+          ? button(m.game.again, again, 'primary', 'again')
+          : group
+            ? button(m.game.ourRoom, () => this.openGroup(group), 'primary', 'room')
+            : null,
       ),
     );
   }

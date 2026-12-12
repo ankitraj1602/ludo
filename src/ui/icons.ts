@@ -34,6 +34,18 @@ const PATHS = {
   check: '<path d="M5 12.6l4.5 4.4L19 7.5"/>',
   trophy:
     '<path d="M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.6c0 3 1.2 4.6 3.4 5"/><path d="M16.5 5.5h2.9c0 3-1.2 4.6-3.4 5"/><path d="M12 14v3.5"/><path d="M8.5 20h7"/><path d="M9.5 17.5h5"/>',
+  leave: '<path d="M14 4.5H7.5A2.5 2.5 0 0 0 5 7v10a2.5 2.5 0 0 0 2.5 2.5H14"/><path d="M10.5 12H20"/><path d="M16.5 8.5L20 12l-3.5 3.5"/>',
+  sound: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a7.8 7.8 0 0 1 0 11"/>',
+  mute: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M16 9.5l5 5"/><path d="M21 9.5l-5 5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/>',
+  micOff: '<path d="M9 9.5V6a3 3 0 0 1 6 0v5"/><path d="M5.5 11.5a6.5 6.5 0 0 0 10.5 5.1"/><path d="M12 18v3"/><path d="M4 4l16 16"/>',
+  smile: `<circle cx="12" cy="12" r="8.8"/><path d="M8.3 14a4.3 4.3 0 0 0 7.4 0"/>${dot(9, 9.8)}${dot(15, 9.8)}`,
+  everyone:
+    '<circle cx="12" cy="8.5" r="3"/><path d="M6.5 19.5c0-3.2 2.4-5.3 5.5-5.3s5.5 2.1 5.5 5.3"/><path d="M5.8 6.2a2.5 2.5 0 0 0 0 4.8"/><path d="M2.6 17.5c0-2.2 1-3.8 2.7-4.5"/><path d="M18.2 6.2a2.5 2.5 0 0 1 0 4.8"/><path d="M21.4 17.5c0-2.2-1-3.8-2.7-4.5"/>',
+  pawn: '<circle cx="12" cy="6.5" r="3.2"/><path d="M9.5 10.5h5"/><path d="M10.3 10.5c-.200 3.5-1.2 6-3.3 8.5h10c-2.1-2.5-3.1-5-3.3-8.5"/><path d="M6 20.5h12"/>',
+  flag: '<path d="M6 21V4"/><path d="M6 5h11l-2.5 3.5 2.5 3.5H6"/>',
+  ladder: '<path d="M8 3v18"/><path d="M16 3v18"/><path d="M8 7h8"/><path d="M8 12h8"/><path d="M8 17h8"/>',
+  snake: `<path d="M17 5.5c-4.5-2-9 0-9 3s8 3 8 6.5-5 4.5-9.5 3"/>${dot(16.2, 4.4)}`,
   room: '<path d="M4 11.2L12 4l8 7.2"/><path d="M6.2 9.8V20h11.6V9.8"/><path d="M10 20v-5.5h4V20"/>',
 } as const;
 

@@ -13,6 +13,7 @@ import { playerName } from '../player';
 import { cleanName, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type Child, h, store } from './dom';
+import { type IconId, icon } from './icons';
 
 /** A choice on a selector: its value, the word for it and, where one helps, a picture. */
 export type Option<T> = [value: T, label: string, icon?: string];
@@ -51,7 +52,13 @@ export const teamLabel = (players: number): string => m.teams(players / 2);
 /** What the player is called: the name they typed, or the word for somebody who typed none. */
 export const myName = (): string => playerName() || m.player;
 
-export function button(label: string, onclick: () => void, cls = ''): HTMLButtonElement {
+/** How many games were played and how many of them won, as two drawings with a number each: it needs no words. */
+export function counts(played: number, won: number): HTMLElement {
+  return h('span', { class: 'counts' }, icon('die'), String(played), icon('trophy'), String(won));
+}
+
+/** A button with its word, and before the word a drawing of what it does, if it is given one. */
+export function button(label: string, onclick: () => void, cls = '', picture?: IconId): HTMLButtonElement {
   return h(
     'button',
     {
@@ -61,6 +68,7 @@ export function button(label: string, onclick: () => void, cls = ''): HTMLButton
         onclick();
       },
     },
+    picture ? icon(picture) : null,
     label,
   );
 }

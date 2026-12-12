@@ -249,6 +249,11 @@ export class Session {
     return info.kind === 'human' && info.owner === 'local';
   }
 
+  /** The button that rolls was pressed. It does what a tap on the die does. */
+  roll(): void {
+    this.localInput({ type: 'roll' });
+  }
+
   private localInput(action: Exclude<Action, { type: 'leave' }>): void {
     const s = this.state;
     if (!this.inputOpen || !this.isLocalHuman(seatOnTurn(s))) return;
@@ -263,6 +268,7 @@ export class Session {
     clearTimeout(this.timer);
     this.view.setDiceActive(false);
     this.view.setPickable(-1, []);
+    this.hud.asked();
   }
 
   /** Apply an action to the real state. Only for a game this phone runs. */
@@ -324,7 +330,7 @@ export class Session {
     const squares = link ? [link.from, link.to] : [square];
     this.view.highlight(squares);
     const cards = squares.map((n) => this.card(n));
-    if (cards.some((card) => card.picture)) this.hud.peek(cards, link ? (link.kind === 'snake' ? '🐍' : '🪜') : null, high);
+    if (cards.some((card) => card.picture)) this.hud.peek(cards, link ? link.kind : null, high);
   }
 
   private onEvent(e: AnyEvent): void {
@@ -337,7 +343,7 @@ export class Session {
     } else if (e.type === 'pass') {
       this.hud.toast(e.reason === 'threeSixes' ? m.hud.threeSixes(name(e.seat)) : e.reason === 'retry' ? m.hud.noSix : m.hud.noMove);
     } else if (e.type === 'jump') {
-      this.hud.travel(e.kind === 'snake' ? '🐍' : '🪜', this.card(e.from), this.card(e.to));
+      this.hud.travel(e.kind, this.card(e.from), this.card(e.to));
     } else if (e.type === 'capture') this.hud.toast(m.hud.captured(name(e.by), name(e.seat)));
     else if (e.type === 'power')
       this.hud.toast(e.kind === 'shield' ? m.hud.shield : e.kind === 'dash' ? m.hud.dash(DASH_STEPS) : m.hud.bonus);
@@ -369,13 +375,13 @@ export class Session {
       this.inputOpen = true;
       if (s.phase === 'roll' || isSnakes(s)) {
         this.view.setDiceActive(true);
-        this.hud.hint(seat, m.hud.tapToRoll);
+        this.hud.ask(seat, 'roll');
       } else if (new Set(s.legal.map((t) => currentPlayer(s).tokens[t])).size === 1) {
         // Every legal token stands on the same square, so there is no real choice to make.
         this.timer = window.setTimeout(() => this.localInput({ type: 'move', token: s.legal[0] }), 280);
       } else {
         this.view.setPickable(seat, s.legal);
-        this.hud.hint(seat, m.hud.pickToken);
+        this.hud.ask(seat, 'pick');
       }
     }
   }

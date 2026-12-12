@@ -7,6 +7,7 @@ import { playerId } from '../../player';
 import type { SeatInfo } from '../../session';
 import { SEAT_COLORS } from '../../view/scene';
 import { h } from '../dom';
+import { icon } from '../icons';
 
 /** A computer player's word on the result: the winner's if one of them won, else a loser's when the player did. */
 export function lastWord(rivals: SeatInfo[], winner: number | undefined, playerWon: boolean): HTMLElement | null {
@@ -49,7 +50,14 @@ export function diceReport(seats: SeatInfo[], rolled: Record<number, number[]>):
 export function fillScores(node: HTMLElement, group: Group): void {
   const me = playerId();
   node.replaceChildren(
-    h('div', { class: 'ds-head' }, h('span', {}, m.game.ourScores), h('span', {}, ''), h('span', {}, '🏆'), h('span', {}, '🎲')),
+    h(
+      'div',
+      { class: 'ds-head' },
+      h('span', {}, m.game.ourScores),
+      h('span', {}, ''),
+      h('span', {}, icon('trophy')),
+      h('span', {}, icon('die')),
+    ),
     ...standings(group).map((s) =>
       h(
         'div',

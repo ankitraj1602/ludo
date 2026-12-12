@@ -286,7 +286,7 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/kept.ts` | The game on this phone that was not finished, written down so that it can be continued, and the kind of game played last. |
 | `src/voice/` | Voice notes on the phone: recording and playing them (`sound.ts`), and whose are played and who is muted (`settings.ts`). `src/ui/voice.ts` is the microphone button and what goes with it in a game. |
 | `src/theme.ts` | The three looks: which is chosen, and what the 3D table is made of in each. |
-| `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is the panels around the board; `icons.ts` and `art/` are the pictures. |
+| `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is what is drawn over a game: the players' panels round the board and, under it, the bar that says whose turn it is and is the button to roll with; `icons.ts` and `art/` are the pictures. |
 | `src/platform.ts` | The few native-app differences (share sheet, back button, invite links). |
 
 Set `VITE_PUBLIC_URL` at build time to the address where the web build is hosted, so invite links created inside the native app point somewhere friends can open. Set `VITE_SERVER_URL` to the game server's address to turn on online play.

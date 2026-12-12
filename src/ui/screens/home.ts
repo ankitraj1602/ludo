@@ -22,7 +22,7 @@ import { type Child, h, store } from '../dom';
 import { type IconId, icon } from '../icons';
 import { beatenAt } from '../records';
 import type { Shell } from '../shell';
-import { button, kindLabel, MEDALS, nameInput, segmented } from '../widgets';
+import { button, counts, kindLabel, MEDALS, nameInput, segmented } from '../widgets';
 import { groupCard } from './groups';
 
 const ART: Record<Family, (whole?: boolean) => SVGSVGElement> = { ludo: ludoArt, snakes: snakesArt };
@@ -210,7 +210,7 @@ export function statisticsScreen(app: Shell): void {
     h('div', { class: 'stat' }, h('span', { class: 'pic' }, picture), h('b', {}, String(value)), h('span', {}, label));
   /** One line of a breakdown: what it is of, and how many were played and won. */
   const line = (label: string, [played, won]: Cell) =>
-    played > 0 && h('div', { class: 'tally-row' }, h('span', {}, label), h('b', {}, m.me.line(played, won)));
+    played > 0 && h('div', { class: 'tally-row' }, h('span', {}, label), h('b', {}, counts(played, won)));
   /** A friend in one of the two games: the game's picture, their name, the games together and who won how many. */
   const friendRow = (picture: string, friend: FriendRecord, [together, mine, theirs]: Versus) =>
     together > 0 &&
@@ -358,7 +358,7 @@ export function settingsScreen(app: Shell): void {
           h(
             'div',
             { class: 'tally-row' },
-            h('span', {}, `🔇 ${who.name}`),
+            h('span', {}, icon('mute'), who.name),
             button(
               m.voice.unmute,
               () => {

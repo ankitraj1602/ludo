@@ -204,7 +204,7 @@ body {
   gap: 12px;
   padding: 22px;
   border-radius: 26px;
-  background: var(--glass);
+  background: var(--panel);
   border: 1px solid var(--line);
   box-shadow: 0 24px 70px var(--shade);
 }
@@ -811,9 +811,28 @@ label.check input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   transition:
     transform 0.08s ease,
     background 0.15s ease;
+}
+.btn .ico {
+  flex: none;
+}
+/* Games played and games won, as two drawings with a number each. */
+.counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.counts .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.counts .ico:not(:first-child) {
+  margin-left: 10px;
 }
 .btn:active {
   transform: scale(0.97);
@@ -1194,6 +1213,33 @@ select.input option {
 .topbar .spacer {
   flex: 1;
 }
+/* A button that is a picture: the ones along the top of a game, and those beside the microphone. */
+.tool {
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.tool:active {
+  background: var(--raised-2);
+}
+.tool.tall {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  color: var(--accent);
+}
 .chip {
   pointer-events: auto;
   min-height: 36px;
@@ -1214,8 +1260,8 @@ select.input option {
   align-items: center;
   gap: 10px;
   max-width: 46vw;
-  padding: 5px 14px 5px 8px;
-  border-radius: 999px;
+  padding: 5px 14px 5px 6px;
+  border-radius: 20px;
   background: var(--glass);
   border: 2px solid transparent;
   transition:
@@ -1250,13 +1296,13 @@ select.input option {
 .panel.br {
   right: 10px;
   flex-direction: row-reverse;
-  padding: 5px 8px 5px 14px;
+  padding: 5px 6px 5px 14px;
   text-align: right;
 }
 .panel.active {
   opacity: 1;
   border-color: var(--c);
-  box-shadow: 0 0 26px color-mix(in srgb, var(--c) 60%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--c) 55%, transparent);
 }
 .panel.away {
   filter: grayscale(0.6);
@@ -1347,6 +1393,16 @@ select.input option {
   color: var(--mute);
   white-space: nowrap;
 }
+.sub .ico {
+  width: 14px;
+  height: 14px;
+  margin: 0 3px -3px 0;
+}
+.tr .sub .ico,
+.mr .sub .ico,
+.br .sub .ico {
+  margin: 0 0 -3px 3px;
+}
 .meta {
   display: flex;
   align-items: center;
@@ -1405,19 +1461,6 @@ select.input option {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* What the player should do now. It replaces the line under the name while it shows. */
-.status {
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 14px;
-  white-space: nowrap;
-  color: color-mix(in srgb, var(--c) 70%, var(--ink));
-  animation: nudge 1.4s ease-in-out infinite;
-}
-.status:empty,
-.panel.hinting .sub {
-  display: none;
-}
 .emote-pop {
   position: absolute;
   left: 50%;
@@ -1448,9 +1491,11 @@ select.input option {
 
 .toasts {
   position: absolute;
-  top: calc(50px + var(--safe-t));
+  /* Over the top edge of the board, where they cover the least of the game. */
+  top: calc(var(--board-top, 120px) - 20px);
   left: 0;
   right: 0;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1458,60 +1503,158 @@ select.input option {
   pointer-events: none;
 }
 .toast {
-  padding: 7px 14px;
+  padding: 7px 16px;
   border-radius: 999px;
-  background: var(--glass);
-  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px var(--shade);
+  font-size: 14px;
   font-weight: 700;
   animation: pop 0.2s ease;
 }
 
-.emotes {
+/* Under the board: whose turn it is, which is the button that rolls when the turn is this phone's, and beside it the microphone and the reactions. */
+.turn-bar {
   position: absolute;
-  bottom: calc(14px + var(--safe-b));
-  left: 50%;
-  transform: translateX(-50%);
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + var(--safe-b));
   display: flex;
-  gap: 4px;
-  padding: 5px 8px;
-  border-radius: 999px;
-  background: var(--glass);
-  border: 1px solid var(--line);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.turn-bar > * {
   pointer-events: auto;
 }
-.emote-btn {
-  width: 40px;
-  height: 40px;
-  border: 0;
+.roll {
+  flex: 1;
+  min-width: 0;
+  max-width: 440px;
+  height: 56px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--glass);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.roll[hidden] {
+  display: none;
+}
+.roll .label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.roll .picture {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+/* Somebody's turn, with nothing for this phone to do: their colour and their name. */
+.roll .dot {
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: transparent;
+  background: var(--c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent);
+}
+/* This phone has to roll: the one large button on the screen. */
+.roll.go {
+  border-color: transparent;
+  background: linear-gradient(180deg, var(--action), var(--action-deep));
+  color: var(--on-action);
   font-size: 22px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow:
+    0 8px 22px var(--action-glow),
+    inset 0 0 0 3px color-mix(in srgb, var(--c) 0%, transparent);
+  animation: beckon 1.3s ease-in-out infinite;
+}
+.roll.go .ico {
+  width: 32px;
+  height: 32px;
+  stroke-width: 2.2;
+}
+.roll.go:active {
+  transform: scale(0.97);
+  animation: none;
+}
+/* A piece has to be chosen on the board: the bar points there, in the player's colour. */
+.roll.choose {
+  border: 2px solid var(--c);
+  color: var(--ink);
+  animation: nudge 1.4s ease-in-out infinite;
+}
+.roll.choose .ico {
+  color: var(--c);
+}
+@keyframes beckon {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+/* The reactions, which open over the bar and close when one is sent. */
+.emote-tray {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 26px var(--shade);
+  animation: pop 0.15s ease;
+}
+.emote-tray[hidden] {
+  display: none;
+}
+.emote-btn {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font-size: 26px;
   cursor: pointer;
 }
 .emote-btn:active {
-  transform: scale(1.3);
+  transform: scale(1.25);
 }
-/* With the microphone beside them the reactions make a little room. */
-.emotes.voiced {
-  max-width: calc(100vw - 8px);
-}
-.emotes.voiced .emote-btn {
-  flex: 0 1 36px;
-  width: 36px;
-  min-width: 26px;
-  padding: 0;
+@media (max-width: 340px) {
+  .emote-btn {
+    width: 42px;
+    font-size: 24px;
+  }
 }
 /* The microphone: held to talk. Its ring fills while a note is recorded and empties while the button rests. */
 .mic {
   position: relative;
-  width: 46px;
-  height: 46px;
-  margin: -3px 0 -3px 4px;
+  width: 52px;
+  height: 52px;
   flex: none;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: linear-gradient(180deg, var(--action), var(--action-deep));
-  font-size: 22px;
+  color: var(--on-action);
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -1521,7 +1664,13 @@ select.input option {
 }
 .mic .glyph {
   position: relative;
+  display: grid;
+  place-items: center;
   pointer-events: none;
+}
+.mic .glyph .ico {
+  width: 26px;
+  height: 26px;
 }
 .mic .ring {
   position: absolute;
@@ -1560,6 +1709,7 @@ select.input option {
 .mic.recording {
   transform: scale(1.35);
   background: linear-gradient(180deg, #ff7b7b, #ff3b47);
+  color: #fff;
   box-shadow: 0 0 0 8px rgba(255, 59, 71, 0.25);
 }
 .mic.recording .ring {
@@ -1568,10 +1718,12 @@ select.input option {
 /* Slid away from the button: letting go now sends nothing. */
 .mic.recording.away {
   background: var(--raised-2);
+  color: var(--ink);
   box-shadow: none;
 }
 .mic.resting {
   background: var(--raised-2);
+  color: var(--ink);
   cursor: default;
 }
 .mic.resting .glyph {
@@ -1582,12 +1734,7 @@ select.input option {
 }
 .mic.off {
   background: var(--raised-2);
-}
-.voice-to {
-  min-height: 34px;
-  padding: 0 8px;
-  align-self: center;
-  font-size: 16px;
+  color: var(--danger);
 }
 /* On a player's panel: a speaker that moves while their voice note plays, and stays to be tapped for it again. */
 .speaker {
@@ -1600,10 +1747,16 @@ select.input option {
   border: 0;
   border-radius: 50%;
   background: var(--canvas);
-  font-size: 13px;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
   cursor: pointer;
   pointer-events: auto;
-  opacity: 0.75;
+  opacity: 0.8;
+}
+.speaker .ico {
+  width: 16px;
+  height: 16px;
 }
 .panel.speaking {
   border-color: var(--ink);
@@ -1624,22 +1777,28 @@ select.input option {
   right: auto;
   left: -6px;
 }
-/* Somebody this phone does not want to hear. */
-.panel.muted .avatar {
-  position: relative;
-}
-.panel.muted .avatar::after {
-  content: "🔇";
+/* Somebody this phone does not want to hear: a mark on the corner of their picture. */
+.muted-mark {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
-  width: 20px;
-  height: 20px;
+  left: 30px;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: var(--canvas);
-  font-size: 11px;
+  color: var(--danger);
+}
+.muted-mark .ico {
+  width: 14px;
+  height: 14px;
+}
+.panel.tr .muted-mark,
+.panel.mr .muted-mark,
+.panel.br .muted-mark {
+  left: auto;
+  right: 30px;
 }
 .panel.muted .speaker {
   display: none;
@@ -1657,20 +1816,86 @@ select.input option {
 
 .result {
   text-align: center;
+  gap: 10px;
+  padding: 18px 18px 0;
+}
+/* What to do next stays in reach, however long the card is. */
+.result > .row:last-child {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -18px;
+  padding: 10px 18px 18px;
+  border-radius: 0 0 26px 26px;
+  background: var(--panel);
+}
+/* The cup, in the winner's colour. */
+.crest {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--c) 70%, #fff), var(--c) 62%);
+  box-shadow:
+    inset 0 -6px 0 rgba(0, 0, 0, 0.16),
+    0 0 0 5px color-mix(in srgb, var(--c) 26%, transparent);
+  animation: pop 0.35s ease;
+}
+.crest .ico {
+  width: 36px;
+  height: 36px;
+  stroke-width: 2;
+}
+.crest.won {
+  box-shadow:
+    inset 0 -6px 0 rgba(0, 0, 0, 0.16),
+    0 0 0 5px color-mix(in srgb, var(--c) 26%, transparent),
+    0 0 44px color-mix(in srgb, var(--c) 70%, transparent);
+}
+.result .record {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
 }
 .rank {
   display: grid;
   grid-template-columns: 30px 14px 1fr auto;
   gap: 10px;
   align-items: center;
-  padding: 9px 12px;
+  padding: 7px 12px;
   border-radius: 12px;
   background: var(--raised);
   text-align: left;
 }
 .rank .place {
-  font-weight: 900;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.rank.gone .place {
+  color: var(--danger);
+}
+/* The row of the player on this phone. */
+.rank.me {
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.rank .at {
+  min-width: 30px;
+  padding: 1px 6px;
+  border-radius: 7px;
+  display: inline-block;
   text-align: center;
+  background: var(--c);
+  color: #10132b;
+  font-variant-numeric: tabular-nums;
+}
+.ds-head .ico {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
 }
 .rank .rname {
   font-weight: 700;
@@ -1772,23 +1997,15 @@ select.input option {
   .topbar .spacer {
     display: block;
   }
-  .emotes {
-    flex-direction: column;
+  /* The bar of the turn goes to the right, above the panel in that corner. */
+  .turn-bar {
     left: auto;
-    right: 12px;
-    bottom: 50%;
-    transform: translateY(50%);
+    right: 10px;
+    bottom: calc(84px + var(--safe-b));
+    width: min(300px, 26vw);
   }
-  /* Play: title on the left, buttons on the right, the board between them. */
-  .tab-play .page-body {
-    flex-direction: row;
-    align-items: center;
-    gap: 16px;
-  }
-  .tab-play .hero,
-  .tab-play .actions {
-    width: min(340px, 28vw);
-    margin: 0;
+  .roll {
+    padding: 0 10px;
   }
 }
 
@@ -1927,8 +2144,23 @@ select.input option {
   line-height: 1.2;
 }
 .peek .go {
-  margin-top: 38px;
-  font-size: 24px;
+  margin-top: 40px;
+}
+.peek .go .ico,
+.toast.travel .ico {
+  width: 28px;
+  height: 28px;
+  stroke-width: 2.2;
+}
+.ladder {
+  --way: var(--good);
+}
+.snake {
+  --way: var(--danger);
+}
+.peek .go .ico,
+.toast.travel .ico {
+  color: var(--way);
 }
 @keyframes peek-in {
   from {
