@@ -52,6 +52,8 @@ says nothing about who you are.</li>
 <li>The name you type for yourself. It can be anything; it does not have to be your real name.</li>
 <li>Your results against the computer, your medals, your settings, and a copy of the scoreboards of the friends you have
 played with.</li>
+<li>A game on your phone that you have not finished, so that you can continue it, and the kind of game you played last.
+With them are the names typed in for the people sharing the phone.</li>
 </ul>
 <p>If your phone backs up its apps to your own Google or Apple account, this is part of that backup. That copy is yours
 and is held by them, not by us.</p>

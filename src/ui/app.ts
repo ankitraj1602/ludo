@@ -25,6 +25,7 @@ import { type AnyState, createPlay, inTeams, isSnakes, type PlayId } from '../en
 import { verifyGame } from '../fair';
 import { findGroup, type Group } from '../groups';
 import { m } from '../i18n';
+import { forget, type KeptGame, keep, kept, lastGame, noteLast, peopleAt, type Restored } from '../kept';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import { Link, SERVER } from '../net/link';
 import { type GameOnShow, type Host, Online, type Problem, type Started, type Waiting } from '../online/client';
@@ -46,7 +47,7 @@ import { onlineScreen, roomScreen, seekingScreen } from './screens/online';
 import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
-import { button, flash, myName } from './widgets';
+import { button, flash, kindLabel, myName } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
@@ -65,6 +66,8 @@ export class App implements Shell, Host {
   private net: Online;
   /** The clock on the screen that counts down a wait. */
   private ticker = 0;
+  /** The game under way that this phone runs: what stays the same about it from its first roll to its last. */
+  private local: Pick<KeptGame, 'mode' | 'teams' | 'seed' | 'lineup' | 'format'> | null = null;
   /** After a game on this phone: play it again with the same players. */
   private rematch: (() => void) | null = null;
   /** After a game with strangers: look for another one. */
@@ -235,20 +238,47 @@ export class App implements Shell, Host {
 
   // ----------------------------------------------------------------- actions
 
-  startLocal(mode: PlayId, teams: boolean, seats: SeatInfo[]): void {
-    this.rematch = () =>
-      this.startLocal(
-        mode,
-        teams,
-        seats.map((s) => ({ ...s })),
-      );
+  /**
+   * A new game on this phone. `format`: it is played instead of a game with
+   * strangers that nobody came to. `sure`: the player has said that it may
+   * take the place of a game that was waiting.
+   */
+  startLocal(mode: PlayId, teams: boolean, seats: SeatInfo[], format?: FormatId, sure = false): void {
+    // One game is kept at a time. If one is waiting, the player says which it is to be.
+    const waiting = sure ? null : kept();
+    if (waiting) return this.whichGame(waiting, () => this.startLocal(mode, teams, seats, format, true));
+    // The table as it is now. A seat that changes hands during the game changes in `seats`, not here.
+    const lineup = seats.map((s) => ({ ...s }));
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const state = createPlay({ mode, seats: seats.map((s) => s.seat), teams, seed });
     const viewSeat = (seats.find((s) => s.kind === 'human') ?? seats[0]).seat;
-    this.begin({ role: 'local', seats, state, viewSeat });
+    noteLast(format ? { way: 'online', format } : { way: peopleAt(lineup) > 1 ? 'phone' : 'computer', mode, teams, lineup });
+    this.playLocal({ mode, teams, seed, lineup, format }, { seats, state, viewSeat });
+  }
+
+  continueGame(): void {
+    const game = kept();
+    if (!game) return this.home();
+    this.leaveGame();
+    const { mode, teams, seed, lineup, format, seats, state, viewSeat, rolls, log, memories } = game;
+    this.playLocal({ mode, teams, seed, lineup, format }, { seats, state, viewSeat, rolls, log, memories });
+  }
+
+  playAgain(): void {
+    const last = lastGame();
+    if (!last) return this.home();
+    if (last.way === 'online') return this.anyone(last.format);
+    // Against the computer the one person is whoever holds the phone, under the name they have now.
+    const alone = last.way === 'computer';
+    this.startLocal(
+      last.mode,
+      last.teams,
+      last.lineup.map((s) => (alone && s.kind === 'human' ? { ...s, name: myName() } : s)),
+    );
   }
 
   anyone(format: FormatId): void {
+    noteLast({ way: 'online', format });
     void this.toTable().anyone(format);
   }
 
@@ -288,6 +318,7 @@ export class App implements Shell, Host {
   private begin(o: Omit<SessionOptions, 'onOver'>): void {
     this.put();
     this.session?.dispose();
+    this.local = null;
     this.verifyNode = this.finalState = this.scoreNode = null;
     this.hud.mount(o.seats, o.viewSeat, o.state, {
       onLeave: () => this.confirmLeave(),
@@ -301,6 +332,45 @@ export class App implements Shell, Host {
     this.session = new Session(this.view, this.hud, { ...o, onOver: (state) => this.over(state, o.role, o.viewSeat) });
     this.fitBoard();
     if (import.meta.env.DEV) (window as unknown as { __ludo: unknown }).__ludo = this;
+  }
+
+  /** Put a game that this phone runs on show: a new one, or one that is gone on with. */
+  private playLocal(
+    local: NonNullable<App['local']>,
+    o: Pick<SessionOptions, 'seats' | 'state' | 'viewSeat' | 'rolls' | 'log' | 'memories'>,
+  ): void {
+    const { mode, teams, lineup, format } = local;
+    this.begin({ role: 'local', ...o, people: peopleAt(lineup), onChange: () => this.keepGame() });
+    this.local = local;
+    this.rematch = () =>
+      this.startLocal(
+        mode,
+        teams,
+        lineup.map((s) => ({ ...s })),
+        format,
+      );
+    this.again = format ? () => this.anyone(format) : null;
+    this.keepGame();
+  }
+
+  /** Write the game on this phone down, so that it can be gone on with if the app closes; once it is over, strike it out. */
+  private keepGame(): void {
+    const session = this.session;
+    const local = this.local;
+    if (!session || !local) return;
+    if (session.over) return forget();
+    keep({ ...local, seats: session.seats, viewSeat: session.viewSeat, log: session.log, memories: session.memories() }, session.state);
+  }
+
+  /** A game is waiting to be gone on with, and a new one would take its place. */
+  private whichGame(waiting: Restored, fresh: () => void): void {
+    this.dialog(
+      h('h2', {}, m.game.waitingTitle),
+      h('p', { class: 'tag' }, kindLabel(waiting)),
+      button(m.game.goOn, () => this.continueGame(), 'primary'),
+      button(m.game.fresh, fresh),
+      h('p', { class: 'fine' }, m.game.freshNote),
+    );
   }
 
   /** Size the board to the space left free: by the panels in a game, by the Play screen's title and buttons outside one. */
@@ -321,8 +391,9 @@ export class App implements Shell, Host {
   private confirmLeave(): void {
     const session = this.session;
     const online = session && this.net.active && !session.over;
-    // Among strangers the seat is given up. Among friends a computer player keeps it warm.
-    const note = !online ? null : this.net.strangers ? m.game.leaveStrangers : m.game.leaveFriends;
+    // Among strangers the seat is given up. Among friends a computer player keeps it warm. A game on this phone waits.
+    const waits = !!session && !!this.local && !session.over;
+    const note = online ? (this.net.strangers ? m.game.leaveStrangers : m.game.leaveFriends) : waits ? m.game.leaveKept : null;
     // Several people on one phone: one of them can go without the game ending for the others.
     const several = !!session && !online && !session.over && session.here().length > 1;
     this.dialog(
@@ -401,6 +472,7 @@ export class App implements Shell, Host {
   private dropSession(): void {
     this.session?.dispose();
     this.session = null;
+    this.local = null;
     this.rematch = this.again = null;
     this.group = null;
     this.recordLine = null;
@@ -572,8 +644,8 @@ export class App implements Shell, Host {
         (seat, i): SeatInfo =>
           i === 0 ? { seat, name: myName(), kind: 'human', owner: 'local' } : botSeat(seat, lineup[i - 1], MATCH_LEVEL),
       ),
+      format,
     );
-    this.again = () => this.anyone(format);
   }
 
   failed(problem: Problem): void {

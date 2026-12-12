@@ -7,6 +7,7 @@ import { MAX_PLAYERS, MODES, type ModeId, rulesFor } from '../engine/game';
 import type { PlayId } from '../engine/play';
 import { isTrack, lastSquare, TRACK_IDS, TRACKS, type TrackId } from '../engine/snakes';
 import { m } from '../i18n';
+import { kindOf, type LastGame, type Restored, type Way } from '../kept';
 import { canShare, share } from '../platform';
 import { playerName } from '../player';
 import { cleanName, NAME_LENGTH } from '../table/protocol';
@@ -33,9 +34,18 @@ export const levelChoices = (): Option<Level>[] => LEVEL_IDS.map((level) => [lev
 const modeChoices = (): Option<ModeId>[] => (Object.keys(MODES) as ModeId[]).map((id) => [id, m.modes[id], MODE_ICONS[id]]);
 const trackChoices = (): Option<TrackId>[] => TRACK_IDS.map((id) => [id, m.tracks[id], TRACK_ICONS[id]]);
 const gameChoices = (): Option<GameKind>[] => [
-  ['ludo', m.games.ludo, '🎲'],
-  ['snakes', m.games.snakes, '🐍'],
+  ['ludo', m.games.ludo, GAME_ICONS.ludo],
+  ['snakes', m.games.snakes, GAME_ICONS.snakes],
 ];
+
+const GAME_ICONS: Record<GameKind, string> = { ludo: '🎲', snakes: '🐍' };
+const WAY_ICONS: Record<Way, string> = { computer: '🤖', phone: '👥', online: '🌐' };
+
+/** A game that is waiting, or the kind played last, in a few words and two pictures: "🎲 Ludo · 🤖 Computer". */
+export function kindLabel(game: Restored | LastGame): string {
+  const { family, way } = kindOf(game);
+  return m.home.kind(`${GAME_ICONS[family]} ${m.games[family]}`, `${WAY_ICONS[way]} ${m.home.ways[way]}`);
+}
 
 /** What a game is called where there is room for a few words only. */
 export const playName = (mode: PlayId): string => (isTrack(mode) ? `🐍 ${m.tracks[mode]}` : m.modes[mode]);

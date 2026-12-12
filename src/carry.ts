@@ -67,5 +67,8 @@ export function unpack(data: unknown): boolean {
   // server's record that was here is not this player's record: theirs is asked for.
   store.remove('live');
   store.remove('record');
+  // Nor is a game they had not finished on this phone, or the kind of game they played last.
+  store.remove('game');
+  store.remove('last');
   return true;
 }

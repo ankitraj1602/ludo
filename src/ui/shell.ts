@@ -50,6 +50,10 @@ export interface Shell {
   // --------------------------------------------------------------- actions
 
   startLocal(mode: PlayId, teams: boolean, seats: SeatInfo[]): void;
+  /** Go on with the game on this phone that was not finished. */
+  continueGame(): void;
+  /** Start the kind of game that was played last. */
+  playAgain(): void;
   anyone(format: FormatId): void;
   makeRoom(): void;
   joinRoom(code: string): void;

@@ -205,6 +205,11 @@ export const en = {
     friendsNote: 'On this phone',
     online: 'Online',
     onlineNote: 'Anyone, or friends far away',
+    goOn: 'Continue',
+    again: 'Play again',
+    /** A game in a few words: which game, and the way it is played. */
+    kind: (game: string, way: string) => `${game} · ${way}`,
+    ways: { computer: 'Computer', phone: 'On this phone', online: 'Online' },
   },
 
   games: { ludo: 'Ludo', snakes: 'Snakes & Ladders' },
@@ -338,6 +343,11 @@ export const en = {
     leaveTitle: 'Leave this game?',
     leaveStrangers: '🚪 The others play on without you.',
     leaveFriends: '🤖 A computer player plays for you until you are back.',
+    leaveKept: '⏸ The game waits for you. You can continue it later.',
+    waitingTitle: 'A game is waiting',
+    goOn: '▶  Continue it',
+    fresh: 'New game',
+    freshNote: 'A new game takes the place of the one that is waiting.',
     stay: 'Stay',
     leave: 'Leave',
     done: 'Done',

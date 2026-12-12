@@ -4,7 +4,9 @@
 // seed plus a random salt. The seed itself stays hidden (guests never receive
 // the generator state). When the game ends the host reveals seed and salt, and
 // every player's device re-plays the whole game from that seed. If any roll had
-// been altered, the replay would not reproduce the final board.
+// been altered, the replay would not go the way the game went: an action that
+// was played would not be there to play, or the board at the end would be
+// another one.
 
 import type { Action } from './engine/game';
 import { type AnyState, createPlay, type PlayId, play } from './engine/play';
@@ -65,7 +67,14 @@ export async function verifyGame(
 ): Promise<boolean> {
   if ((await commitment(seed, salt)) !== commit) return false;
   let s = base ? reseed(base.state, seed, base.drawn) : createPlay({ ...setup, seed });
-  for (const action of log) s = play(s, action).state;
+  for (const action of log) {
+    const result = play(s, action);
+    // Every action in the log was played. If the rules refuse one here, because with these dice the move is not
+    // there to make or the game is already over, the dice it was played with were not these. The board at the
+    // end is not check enough by itself: in Snakes & Ladders two different games can end on the same squares.
+    if (!result.events.length) return false;
+    s = result.state;
+  }
   return (
     s.phase === 'over' &&
     JSON.stringify(s.players) === JSON.stringify(final.players) &&

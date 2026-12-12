@@ -4,6 +4,7 @@ import { LEVEL_IDS } from '../../ai/bots';
 import { BOT_IDS, CAST } from '../../ai/cast';
 import { groups } from '../../groups';
 import { m } from '../../i18n';
+import { kept, lastGame } from '../../kept';
 import { fetchRecord, PRIVACY_URL } from '../../net/data';
 import { SERVER } from '../../net/link';
 import { playerKey } from '../../player';
@@ -14,10 +15,14 @@ import { sfx } from '../../view/audio';
 import { type Child, h } from '../dom';
 import { beatenAt } from '../records';
 import type { Shell } from '../shell';
-import { button, MEDALS, nameInput, segmented } from '../widgets';
+import { button, kindLabel, MEDALS, nameInput, segmented } from '../widgets';
 import { groupCard } from './groups';
 
-/** Play: the three ways to play, each a picture and a word. */
+/**
+ * Play: the three ways to play, each a picture and a word. Above them, one
+ * shortcut at most: back into the game on this phone that was not finished,
+ * or, if there is none, straight into the kind of game played last.
+ */
 export function homeScreen(app: Shell): void {
   const way = (icon: string, title: string, note: string, open: () => void, cls = '') =>
     h(
@@ -34,13 +39,20 @@ export function homeScreen(app: Shell): void {
       h('span', { class: 'go' }, '▶'),
     );
 
+  const waiting = kept();
+  const last = waiting ? null : lastGame();
+  const shortcut = waiting
+    ? way('▶', m.home.goOn, kindLabel(waiting), () => app.continueGame(), 'primary slim')
+    : last && way('🔁', m.home.again, kindLabel(last), () => app.playAgain(), 'slim');
+
   app.page(
     'play',
     h('div', { class: 'hero' }, h('h1', { class: 'logo' }, m.logo[0], h('span', {}, m.logo[1]))),
     h(
       'div',
       { class: 'actions' },
-      way('🤖', m.home.computer, m.home.computerNote, () => app.setup('computer'), 'primary'),
+      shortcut,
+      way('🤖', m.home.computer, m.home.computerNote, () => app.setup('computer'), waiting ? '' : 'primary'),
       way('👥', m.home.friends, m.home.friendsNote, () => app.setup('phone')),
       way('🌐', m.home.online, m.home.onlineNote, () => app.online()),
     ),

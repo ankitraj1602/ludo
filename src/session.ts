@@ -2,7 +2,7 @@
 // phone itself and a game played on the game server: the only difference is
 // who applies actions to the state, this phone or the server.
 
-import { Bot, type Choice, characterOf, type Level } from './ai/bots';
+import { Bot, type BotMemory, type Choice, characterOf, type Level } from './ai/bots';
 import type { BotId } from './ai/cast';
 import { type Action, currentPlayer, DASH_STEPS, type GameState } from './engine/game';
 import { type AnyEvent, type AnyState, hasLeft, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
@@ -39,6 +39,18 @@ export interface SessionOptions {
   link?: { send(msg: ClientMsg): void };
   /** Dice rolled before this session began, when it carries on a game already under way. */
   rolls?: Record<number, number[]>;
+  /** A game on this phone that is gone on with: the actions played before, */
+  log?: Action[];
+  /** what each computer player remembered of it, by seat, */
+  memories?: Record<number, BotMemory>;
+  /** and how many people were playing on this phone when it began. */
+  people?: number;
+  /**
+   * A game this phone runs: something has changed that would have to be
+   * written down for the game to be gone on with later (an action was
+   * played, or a seat changed hands).
+   */
+  onChange?: () => void;
   /** Online, among friends: the seat of whoever runs the room. */
   host?: number | null;
   onOver: (state: AnyState) => void;
@@ -61,7 +73,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export class Session {
   state: AnyState;
   /** Every action applied so far, in order. Enough to replay the game from its seed. */
-  readonly log: Action[] = [];
+  readonly log: Action[];
   /** Dice values rolled by each seat. */
   readonly rolls: Record<number, number[]>;
   private queued = 0;
@@ -86,9 +98,10 @@ export class Session {
     private o: SessionOptions,
   ) {
     this.state = o.state;
+    this.log = [...(o.log ?? [])];
     this.rolls = o.rolls ?? {};
     this.host = o.host ?? null;
-    this.people = this.here().length;
+    this.people = o.people ?? this.here().length;
     view.startGame(o.state, o.viewSeat);
     view.onDice = () => this.localInput({ type: 'roll' });
     view.onToken = (seat, token) => {
@@ -140,6 +153,7 @@ export class Session {
     if (!info) return false;
     Object.assign(info, { kind: 'bot', owner: 'bot', bot, level });
     this.hud.reseat(info, this.state);
+    this.o.onChange?.();
     // If it was their turn the computer player takes it, once the board has caught up.
     if (this.queued === 0) {
       this.closeInput();
@@ -261,6 +275,7 @@ export class Session {
         if (emoji) reactions.push([seat, emoji]);
       }
     }
+    this.o.onChange?.();
     this.enqueue(result, reactions);
   }
 
@@ -360,6 +375,18 @@ export class Session {
     }
   }
 
+  /** What each computer player this phone plays for remembers of the game, by seat. */
+  memories(): Record<number, BotMemory> {
+    const memories: Record<number, BotMemory> = {};
+    for (const [seat, bot] of this.bots) memories[seat] = bot.memory();
+    // One that has not had to choose a move since the game was gone on with still remembers what it did before.
+    for (const info of this.seats) {
+      const before = this.o.memories?.[info.seat];
+      if (info.kind === 'bot' && before && !this.bots.has(info.seat)) memories[info.seat] = before;
+    }
+    return memories;
+  }
+
   /** Have the seat's bot play the current turn. */
   private botAct(): void {
     const s = this.state;
@@ -376,7 +403,7 @@ export class Session {
     // A seated bot keeps its memory, and its plan, for the whole game.
     let bot = this.bots.get(seat);
     if (!bot) {
-      bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat);
+      bot = new Bot(characterOf(info.bot ?? 'prof', info.level ?? 'pro'), seat, undefined, this.o.memories?.[seat]);
       this.bots.set(seat, bot);
     }
     const choice = bot.choose(s);

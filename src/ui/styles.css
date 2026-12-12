@@ -174,6 +174,53 @@ body {
   font-size: 16px;
   opacity: 0.6;
 }
+/* The shortcut above the ways to play: lower than they are, so that the board keeps its room. */
+.way.slim {
+  min-height: 56px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.way.slim .pic {
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+.way.slim b {
+  font-size: 17px;
+}
+/* Its line names a game and a way to play, and needs the width the arrow would take. */
+.way.slim .go {
+  display: none;
+}
+.way.slim i {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A short screen with the shortcut on it: four rows are made lower, so that the board is still a board. */
+@media (max-height: 700px) {
+  .actions:has(.way.slim) {
+    gap: 8px;
+  }
+  .actions:has(.way.slim) .way {
+    min-height: 58px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .actions:has(.way.slim) .way .pic {
+    width: 44px;
+    height: 44px;
+    font-size: 24px;
+  }
+  .actions:has(.way.slim) .way.slim {
+    min-height: 48px;
+  }
+  .actions:has(.way.slim) .way.slim .pic {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+}
 .way.primary {
   background: linear-gradient(180deg, #ffc93a, #ff9f0a);
   color: #2a1900;
