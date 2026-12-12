@@ -180,9 +180,9 @@ export const en = {
   /** The language's own name for itself, and the way it is written across the page. */
   language: { name: 'English', dir: 'ltr' as 'ltr' | 'rtl' },
 
-  title: 'Ludo Nova',
+  title: 'Ludo Baithak',
   /** The two halves of the name as the first screen draws it. */
-  logo: ['LUDO', 'NOVA'] as [string, string],
+  logo: ['LUDO', 'बैठक'] as [string, string],
   /** What somebody who has typed no name is called, and the people sharing a phone. */
   player: 'Player',
   playerNumber: (n: number) => `Player ${n}`,

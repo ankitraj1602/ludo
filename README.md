@@ -1,4 +1,4 @@
-# Ludo Nova (working title)
+# Ludo Baithak
 
 Ludo and Snakes & Ladders in 3D for Android and iOS, built as one TypeScript codebase and wrapped with Capacitor.
 

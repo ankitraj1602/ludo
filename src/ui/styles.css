@@ -391,9 +391,11 @@ h3 {
 }
 .logo span {
   display: block;
-  font-size: 24px;
-  letter-spacing: 14px;
-  margin: 4px 0 0 14px;
+  /* The second half is in Devanagari, whose letters hang from one line: spacing them out would break it. */
+  font-size: 36px;
+  letter-spacing: 0;
+  line-height: 1.35;
+  margin: 2px 0 0;
   background: linear-gradient(90deg, #ff5a5f, #ffb400, #17c3a2, #7a5cff);
   -webkit-background-clip: text;
   background-clip: text;

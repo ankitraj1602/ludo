@@ -7,7 +7,7 @@
 
 import type { Env } from './shared';
 
-const APP = 'Ludo Nova';
+const APP = 'Ludo Baithak';
 const UPDATED = '11 December 2026';
 
 const safe = (text: string): string =>

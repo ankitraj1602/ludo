@@ -78,7 +78,7 @@ async function report(request: Request, env: Env): Promise<Response> {
 
 async function route(request: Request, env: Env): Promise<Response> {
   const [where, which, extra] = new URL(request.url).pathname.split('/').filter(Boolean);
-  if (!where) return new Response('Ludo Nova game server\n');
+  if (!where) return new Response('Ludo Baithak game server\n');
   if (where === 'health' && which === undefined) return Response.json({ ok: true, protocol: PROTOCOL });
   if (where === 'report' && which === undefined) return report(request, env);
   if (where === 'privacy' && which === undefined) return privacyPage(env);
