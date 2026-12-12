@@ -10,11 +10,11 @@ import type { PlayId } from '../engine/play';
 import type { Group } from '../groups';
 import type { FormatId } from '../matchmaking/protocol';
 import type { SeatInfo } from '../session';
-import type { ClientMsg } from '../table/protocol';
+import type { ClientMsg, Family } from '../table/protocol';
 import type { Child } from './dom';
 
 /** The three places on the navigation bar. */
-export type Tab = 'play' | 'medals' | 'me';
+export type Tab = 'play' | 'friends' | 'me';
 
 export interface Shell {
   // ----------------------------------------------------------- containers
@@ -33,14 +33,23 @@ export interface Shell {
   // --------------------------------------------------------- destinations
 
   home(): void;
-  medals(): void;
+  /** Playing with friends: join a room, make one, or open a group's. `room` is the number of a room the player was invited to. */
+  friends(room?: string): void;
   me(): void;
+  /** One of the two games, and the ways to play it. */
+  game(family: Family): void;
   /** A new game on this phone: against the computer, or with people sharing the phone. */
-  setup(kind: 'computer' | 'phone'): void;
+  setup(kind: 'computer' | 'phone', family: Family): void;
+  /** A game with anyone: how many are to play. */
+  find(family: Family): void;
+  // Below Me.
+  statistics(): void;
+  medals(): void;
+  themes(): void;
+  settings(): void;
+  account(): void;
   /** One member of the cast. As a dialog it lies over a game without ending it. */
   profile(id: BotId, back: () => void, dialog?: boolean): void;
-  /** Playing online. `room` is the number of a room the player was invited to. */
-  online(room?: string): void;
   groupScores(group: Group, back: () => void): void;
   /** Moving to another phone, and deleting everything. */
   moveOut(): void;

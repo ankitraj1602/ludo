@@ -7,10 +7,10 @@ import { MAX_PLAYERS, MODES, type ModeId, rulesFor } from '../engine/game';
 import type { PlayId } from '../engine/play';
 import { isTrack, lastSquare, TRACK_IDS, TRACKS, type TrackId } from '../engine/snakes';
 import { m } from '../i18n';
-import { kindOf, type LastGame, type Restored, type Way } from '../kept';
+import { kindOf, type LastGame, type Restored } from '../kept';
 import { canShare, share } from '../platform';
 import { playerName } from '../player';
-import { cleanName, NAME_LENGTH } from '../table/protocol';
+import { cleanName, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type Child, h, store } from './dom';
 
@@ -26,8 +26,8 @@ export const MEDALS: Record<Level, string> = { easy: '🥉', pro: '🥈', legend
 const MODE_ICONS: Record<ModeId, string> = { classic: '🏠', rush: '⏱️', surge: '⚡' };
 const TRACK_ICONS: Record<TrackId, string> = { climb: '🪜', sprint: '⏱️' };
 /** The two games, and the game each is opened with when a player switches to it. */
-type GameKind = 'ludo' | 'snakes';
-const FIRST: Record<GameKind, PlayId> = { ludo: 'classic', snakes: 'climb' };
+type GameKind = Family;
+export const FIRST: Record<GameKind, PlayId> = { ludo: 'classic', snakes: 'climb' };
 
 // The lists of choices are made when they are shown, in the language of that moment.
 export const levelChoices = (): Option<Level>[] => LEVEL_IDS.map((level) => [level, m.levels[level], STARS[level]]);
@@ -39,12 +39,10 @@ const gameChoices = (): Option<GameKind>[] => [
 ];
 
 const GAME_ICONS: Record<GameKind, string> = { ludo: '🎲', snakes: '🐍' };
-const WAY_ICONS: Record<Way, string> = { computer: '🤖', phone: '👥', online: '🌐' };
-
-/** A game that is waiting, or the kind played last, in a few words and two pictures: "🎲 Ludo · 🤖 Computer". */
+/** A game that is waiting, or the kind played last, in a few words: "Ludo · Computer". */
 export function kindLabel(game: Restored | LastGame): string {
   const { family, way } = kindOf(game);
-  return m.home.kind(`${GAME_ICONS[family]} ${m.games[family]}`, `${WAY_ICONS[way]} ${m.home.ways[way]}`);
+  return m.home.kind(m.games[family], m.home.ways[way]);
 }
 
 /** What a game is called where there is room for a few words only. */
@@ -103,15 +101,19 @@ export function nameInput(): HTMLInputElement {
   });
 }
 
-/** Choice of game: which of the two, then which form of it, with the rules of the chosen one in a line underneath. */
-export function modePicker(mode: PlayId, players: number, pick: (mode: PlayId) => void): HTMLElement {
-  const kind: GameKind = isTrack(mode) ? 'snakes' : 'ludo';
+/**
+ * Choice of game: which of the two, then which form of it, with the rules of the chosen one in a line underneath.
+ * `settled`: which of the two has been chosen already, on the way here.
+ */
+export function modePicker(mode: PlayId, players: number, pick: (mode: PlayId) => void, settled = false): HTMLElement {
+  const kind = familyOf(mode);
   return h(
     'div',
     { class: 'field' },
-    segmented<GameKind>(gameChoices(), kind, (next) => {
-      if (next !== kind) pick(FIRST[next]);
-    }),
+    !settled &&
+      segmented<GameKind>(gameChoices(), kind, (next) => {
+        if (next !== kind) pick(FIRST[next]);
+      }),
     isTrack(mode) ? segmented<TrackId>(trackChoices(), mode, pick) : segmented<ModeId>(modeChoices(), mode, pick),
     h('p', { class: 'fine' }, isTrack(mode) ? m.track(lastSquare(TRACKS[mode])) : m.rules(rulesFor(mode, players))),
   );

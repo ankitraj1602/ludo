@@ -12,8 +12,10 @@ import { type Arms, absIndex, LAYOUT, type Layout, type Point, spot, startSeat, 
 import { isBlocked, isOut, isShielded, MAX_PLAYERS, type PowerKind } from '../engine/game';
 import { type AnyEvent, type AnyState, isSnakes } from '../engine/play';
 import { type SnakesEvent, type SnakesState, TRACKS, type TrackId } from '../engine/snakes';
+import { onTheme, table } from '../theme';
 import { sfx } from './audio';
 import { buildClimb, type ClimbBoard } from './climb';
+import { frame, mat, TRIM_HEIGHT, TRIM_REACH, TRIM_Y } from './dress';
 
 export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
 export const POWER_COLORS: Record<PowerKind, string> = { shield: '#4cc9ff', dash: '#ff8a1f', reroll: '#d16bff' };
@@ -58,7 +60,6 @@ export interface ScreenRect {
 }
 const ALL_SEATS = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat);
 const inYard = (): number[] => new Array<number>(TOKENS).fill(-1);
-const IVORY = '#f6f2e9';
 
 // Rotation that turns each die value face-up. Faces are +x 3, -x 4, +y 1, -y 6, +z 2, -z 5.
 const DIE_FACES = [3, 4, 1, 6, 2, 5];
@@ -121,6 +122,9 @@ export class BoardView {
   private active = new Set<number>([0, 1, 2, 3]);
   private pickable = new Map<string, THREE.Group>();
   private yardMats: THREE.MeshStandardMaterial[] = [];
+  /** The pieces' own material, one for each seat: its gloss belongs to the look. */
+  private bodyMats: THREE.MeshPhysicalMaterial[] = [];
+  private skyLight = new THREE.HemisphereLight(0xffffff, 0x2a2550, 0.45);
   private tiles = new Map<number, THREE.Group>();
   private tileIcons = new Map<PowerKind, THREE.Texture>();
 
@@ -146,6 +150,8 @@ export class BoardView {
   /** Undoes the stretch for a single object, so that pieces keep their true shape on the taller board. */
   private unstretch = new THREE.Matrix4();
   private menuMode = true;
+  /** A screen covers the table completely. */
+  private resting = false;
   private shake = 0;
   private lastFrame = 0;
 
@@ -162,7 +168,7 @@ export class BoardView {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.4;
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2550, 0.45));
+    this.scene.add(this.skyLight);
     const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
     sun.position.set(7, 16, 9);
     sun.castShadow = true;
@@ -181,6 +187,11 @@ export class BoardView {
     this.buildTokens();
     this.buildDice();
     this.placeAll();
+    this.dress();
+    onTheme(() => {
+      this.dress();
+      this.setBoard(this.built, true);
+    });
 
     canvas.addEventListener('pointerdown', (e) => this.handlePointer(e));
     window.addEventListener('resize', () => this.resize());
@@ -202,8 +213,8 @@ export class BoardView {
   // ---------------------------------------------------------------- building
 
   /** Put another board on the table: the four-arm or the six-arm Ludo board, or one for Snakes & Ladders. */
-  private setBoard(want: Arms | TrackId): void {
-    if (this.built === want) return;
+  private setBoard(want: Arms | TrackId, again = false): void {
+    if (this.built === want && !again) return;
     this.built = want;
     const stale = new Set<THREE.BufferGeometry>();
     this.board.traverse((node) => {
@@ -230,10 +241,21 @@ export class BoardView {
     }
   }
 
+  /** Light the table and polish the pieces as the chosen look has them. The board itself is built in it. */
+  private dress(): void {
+    const look = table();
+    this.skyLight.color.set(look.sky);
+    this.skyLight.groundColor.set(look.ground);
+    for (const body of this.bodyMats) {
+      body.clearcoat = look.gloss;
+      body.roughness = 0.5 - 0.22 * look.gloss;
+    }
+  }
+
   private buildBoard(): void {
     const L = this.layout;
+    const { base, floor, trim, square } = frame();
     const round = L.arms === 6;
-    const mat = (color: string, roughness = 0.55, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
     const add = (geo: THREE.BufferGeometry, material: THREE.Material, at: THREE.Vector3, turn = 0, cast = false) => {
       const mesh = new THREE.Mesh(geo, material);
       mesh.position.copy(at);
@@ -245,21 +267,25 @@ export class BoardView {
     };
 
     if (round) {
+      add(new THREE.CylinderGeometry(L.extent + 0.45, L.extent + 0.45, 0.9, 72), base, new THREE.Vector3(0, -0.46, 0), 0, true);
       add(
-        new THREE.CylinderGeometry(L.extent + 0.45, L.extent + 0.45, 0.9, 72),
-        mat('#151a3a', 0.35, 0.3),
-        new THREE.Vector3(0, -0.46, 0),
-        0,
-        true,
+        new THREE.CylinderGeometry(L.extent - 0.3 + TRIM_REACH, L.extent - 0.3 + TRIM_REACH, TRIM_HEIGHT, 72),
+        trim,
+        new THREE.Vector3(0, TRIM_Y, 0),
       );
-      add(new THREE.CylinderGeometry(L.extent - 0.3, L.extent - 0.3, 0.1, 72), mat('#0d1128', 0.8), new THREE.Vector3(0, -0.04, 0));
+      add(new THREE.CylinderGeometry(L.extent - 0.3, L.extent - 0.3, 0.1, 72), floor, new THREE.Vector3(0, -0.04, 0));
     } else {
-      add(new RoundedBoxGeometry(17, 0.9, 17, 6, 0.45), mat('#151a3a', 0.35, 0.3), new THREE.Vector3(0, -0.46, 0), 0, true);
-      add(new RoundedBoxGeometry(15.5, 0.1, 15.5, 2, 0.05), mat('#0d1128', 0.8), new THREE.Vector3(0, -0.04, 0));
+      add(new RoundedBoxGeometry(17, 0.9, 17, 6, 0.45), base, new THREE.Vector3(0, -0.46, 0), 0, true);
+      add(
+        new RoundedBoxGeometry(15.5 + 2 * TRIM_REACH, TRIM_HEIGHT, 15.5 + 2 * TRIM_REACH, 2, 0.05),
+        trim,
+        new THREE.Vector3(0, TRIM_Y, 0),
+      );
+      add(new RoundedBoxGeometry(15.5, 0.1, 15.5, 2, 0.05), floor, new THREE.Vector3(0, -0.04, 0));
     }
 
     const tileGeo = new RoundedBoxGeometry(0.92, 0.14, 0.92, 3, 0.05);
-    const ivory = mat(IVORY, 0.5);
+    const ivory = mat(square, 0.5);
     const seatMats = SEAT_COLORS.map((c) => mat(c, 0.4));
     const starGeo = starGeometry(0.34, 0.15);
     const darkStar = new THREE.MeshStandardMaterial({ color: '#b9b2a2', roughness: 0.6 });
@@ -339,6 +365,7 @@ export class BoardView {
         clearcoat: 1,
         clearcoatRoughness: 0.12,
       });
+      this.bodyMats.push(bodyMat);
       const ringMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
       const row: THREE.Group[] = [];
       for (let i = 0; i < TOKENS; i++) {
@@ -625,6 +652,11 @@ export class BoardView {
   }
 
   // ------------------------------------------------------------- public API
+
+  /** Stop drawing while a screen covers the table, or draw again. What moves on the table goes on moving, unseen. */
+  rest(covered: boolean): void {
+    this.resting = covered;
+  }
 
   /** Show the idle board behind the menus, square to the screen and swaying a little. */
   showMenu(): void {
@@ -1033,6 +1065,8 @@ export class BoardView {
   private frame(now: number): void {
     this.lastFrame = now;
     this.stepTweens(now);
+    // Nothing of the table can be seen: a phone that draws it all the same only grows warm.
+    if (this.resting) return;
 
     const beat = now / 1000;
     for (const token of this.pickable.values()) {

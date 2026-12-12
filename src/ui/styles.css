@@ -1,12 +1,145 @@
+/* The game's one typeface, in the two scripts it is written in. It is part of the app: nothing is fetched. */
+@font-face {
+  font-family: "Baloo 2";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 800;
+  src: url("@fontsource-variable/baloo-2/files/baloo-2-devanagari-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF;
+}
+@font-face {
+  font-family: "Baloo 2";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 800;
+  src: url("@fontsource-variable/baloo-2/files/baloo-2-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
 :root {
-  --ink: #f4f2ff;
-  --mute: #a8a5cc;
-  --glass: rgba(20, 24, 58, 0.72);
-  --line: rgba(255, 255, 255, 0.14);
-  --accent: #ffb400;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+/*
+ * The three looks (see theme.ts). Each gives the same names a value, and the
+ * rest of this file uses the names only. The block of a look also applies
+ * inside any element that carries its name, which is how the page of looks
+ * shows all three at once.
+ *
+ *   canvas   what a screen is painted on          sky      what is behind the 3D table
+ *   panel    a card or a row                      raised   a control on a panel, raised-2 when pressed
+ *   well     a sunk place: a field to type in     bar      the bars at the top and bottom
+ *   glass    a label that lies over the table     scrim    the veil behind a dialog
+ *   ink      words                                mute     words that matter less
+ *   action   the one button that goes on          on-action  words on it
+ *   accent   a number or a word that is picked out
+ */
+:root,
+[data-theme="jewel"] {
   color-scheme: dark;
+  --canvas: #0e1513;
+  --sky: radial-gradient(120% 85% at 50% 8%, #1f4a40 0%, #12241f 45%, #070c0b 100%);
+  --panel: #17221f;
+  --raised: #23312d;
+  --raised-2: #2e3f3a;
+  --well: #080d0c;
+  --bar: #0b110f;
+  --glass: rgba(14, 24, 21, 0.88);
+  --scrim: rgba(4, 8, 7, 0.62);
+  --shade: rgba(0, 0, 0, 0.5);
+  --line: rgba(255, 236, 190, 0.13);
+  --ink: #f8f4e8;
+  --mute: #a7b5ae;
+  --action: #ffc857;
+  --action-deep: #f5a524;
+  --on-action: #2a1900;
+  --action-glow: rgba(245, 165, 36, 0.3);
+  --accent: #ffc857;
+  --danger: #ff6b6b;
+  --good: #5ee6a8;
+  --art-sky: #0c3a33;
+  --art-deep: #061513;
+  --art-glow: #f5c15a;
+  --art-floor: #0f4a40;
+  --art-floor-2: #0a2f29;
+  --art-trim: #e0b050;
+  --art-ink: #fff8e6;
+  --show-jewel: inline;
+  --show-modern: none;
+  --show-royal: none;
+}
+[data-theme="modern"] {
+  color-scheme: dark;
+  --canvas: #100f26;
+  --sky: radial-gradient(120% 85% at 50% 8%, #33257a 0%, #151b4a 45%, #070a1c 100%);
+  --panel: #1c1b42;
+  --raised: #2a2a5a;
+  --raised-2: #37376f;
+  --well: #0a091e;
+  --bar: #0c0b20;
+  --glass: rgba(20, 24, 58, 0.88);
+  --scrim: rgba(6, 8, 24, 0.62);
+  --shade: rgba(0, 0, 0, 0.5);
+  --line: rgba(255, 255, 255, 0.13);
+  --ink: #f4f2ff;
+  --mute: #a8a5cc;
+  --action: #72f5d8;
+  --action-deep: #3fd9bd;
+  --on-action: #06251f;
+  --action-glow: rgba(63, 217, 189, 0.28);
+  --accent: #72f5d8;
+  --danger: #ff6b81;
+  --good: #72f5d8;
+  --art-sky: #2a1f8f;
+  --art-deep: #0d0a2e;
+  --art-glow: #b06bff;
+  --art-floor: #2b2f9a;
+  --art-floor-2: #171a5c;
+  --art-trim: #72f5d8;
+  --art-ink: #ffffff;
+  --show-jewel: none;
+  --show-modern: inline;
+  --show-royal: none;
+}
+[data-theme="royal"] {
+  color-scheme: light;
+  --canvas: #fbf5e6;
+  --sky: radial-gradient(120% 85% at 50% 8%, #fffdf6 0%, #f3e6c8 55%, #dcc79a 100%);
+  --panel: #ffffff;
+  --raised: #efe4cb;
+  --raised-2: #e4d5b4;
+  --well: #f1e8d3;
+  --bar: #fffaf0;
+  --glass: rgba(255, 252, 244, 0.93);
+  --scrim: rgba(40, 32, 10, 0.45);
+  --shade: rgba(70, 52, 12, 0.22);
+  --line: rgba(27, 35, 64, 0.15);
+  --ink: #1b2340;
+  --mute: #5d6583;
+  --action: #2a4db0;
+  --action-deep: #1c3a8e;
+  --on-action: #fffaf0;
+  --action-glow: rgba(28, 58, 142, 0.26);
+  --accent: #9a6300;
+  --danger: #c62828;
+  --good: #1d8a55;
+  --art-sky: #fdf3d8;
+  --art-deep: #e9d3a0;
+  --art-glow: #ffffff;
+  --art-floor: #f7ecd2;
+  --art-floor-2: #e2cc9c;
+  --art-trim: #c9962e;
+  --art-ink: #1b2340;
+  --show-jewel: none;
+  --show-modern: none;
+  --show-royal: inline;
+}
+/* An element that carries a look inside another one writes in its own ink. */
+[data-theme] {
+  color: var(--ink);
 }
 
 * {
@@ -20,9 +153,10 @@ body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  background: radial-gradient(120% 85% at 50% 8%, #33257a 0%, #151b4a 45%, #070a1c 100%);
+  /* What shows behind the 3D table. The screens paint themselves over it. */
+  background: var(--sky);
   color: var(--ink);
-  font-family: ui-rounded, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-family: "Baloo 2", ui-rounded, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -58,7 +192,7 @@ body {
   padding: calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b));
   overflow-y: auto;
   pointer-events: auto;
-  background: rgba(6, 8, 24, 0.45);
+  background: var(--scrim);
   animation: fade 0.2s ease;
 }
 .card {
@@ -72,9 +206,7 @@ body {
   border-radius: 26px;
   background: var(--glass);
   border: 1px solid var(--line);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 24px 70px var(--shade);
 }
 /* A destination or a screen below one: a column that fills the screen, with the part that scrolls in the middle. */
 .page {
@@ -83,7 +215,7 @@ body {
   display: flex;
   flex-direction: column;
   pointer-events: auto;
-  background: rgba(7, 9, 26, 0.92);
+  background: var(--canvas);
   animation: fade 0.2s ease;
 }
 .page-body {
@@ -104,37 +236,131 @@ body {
   flex-direction: column;
   gap: 12px;
 }
-.tab-medals .page-body,
+.tab-friends .page-body,
 .tab-me .page-body {
   padding-top: calc(20px + var(--safe-t));
 }
 
-/* Play: the board shows between the title and the buttons, which sit low, within reach of a thumb. */
-.page.tab-play {
-  background: none;
-  pointer-events: none;
+/* The small pictures beside the words: lines in the colour of the words. */
+.ico {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+/* A drawing fills the place it is put in, and is cropped to it. */
+.art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Play: the name of the game, a shortcut if there is one, and the two games sharing what is left of the screen. */
 .tab-play .page-body {
-  justify-content: space-between;
-  padding-top: calc(22px + var(--safe-t));
+  gap: 12px;
+  padding-top: calc(14px + var(--safe-t));
+  align-items: center;
 }
-.tab-play .actions,
-.tab-play .nav {
-  pointer-events: auto;
+.tab-play .page-body > * {
+  width: min(460px, 100%);
+  flex: none;
 }
-.hero {
-  gap: 6px;
+.tab-play .games {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-/* A way to play: a large picture, a word and a line under it. */
+.game-card {
+  position: relative;
+  flex: 1;
+  min-height: 132px;
+  max-height: 260px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  overflow: hidden;
+  background: var(--art-deep);
+  color: var(--art-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 10px 26px var(--shade);
+  transition: transform 0.08s ease;
+}
+.game-card:active {
+  transform: scale(0.98);
+}
+.game-card .art {
+  position: absolute;
+  inset: 0;
+}
+.game-card b {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  /* The name stands a little above the middle, and the arrow under it. */
+  transform: translateY(-105%);
+  max-width: 42%;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.05;
+  text-shadow: 0 2px 10px var(--art-deep);
+}
+.game-card .enter {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  margin-top: 10px;
+  width: 72px;
+  height: 48px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, var(--action), var(--action-deep));
+  color: var(--on-action);
+  box-shadow: 0 6px 16px var(--action-glow);
+}
+.game-card .enter .ico {
+  width: 28px;
+  height: 28px;
+  stroke-width: 2.4;
+}
+/* The picture at the head of a game's own page. */
+.game-art {
+  height: 150px;
+  flex: none;
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--art-deep);
+}
+/* There the drawing is not shared with a name: all of it shows, moved over so that what is in it sits in the middle. */
+.game-art .art {
+  overflow: visible;
+  transform: translateX(-13%);
+}
+@media (max-height: 620px) {
+  .game-art {
+    height: 112px;
+  }
+}
+
+/* A row to tap: a picture, a word with a line under it or a value beside it, and an arrow. */
 .way {
   display: flex;
   align-items: center;
   gap: 14px;
-  min-height: 72px;
-  padding: 10px 18px 10px 12px;
+  min-height: 76px;
+  padding: 10px 14px 10px 12px;
   border-radius: 22px;
   border: 1px solid var(--line);
-  background: var(--glass);
+  background: var(--panel);
   color: var(--ink);
   font: inherit;
   text-align: left;
@@ -142,96 +368,157 @@ body {
   transition: transform 0.08s ease;
 }
 .way:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 .way .pic {
   width: 52px;
   height: 52px;
   flex: none;
-  border-radius: 50%;
+  border-radius: 16px;
   display: grid;
   place-items: center;
-  font-size: 28px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--raised);
+  color: var(--accent);
 }
-.way > span:nth-child(2) {
+.way .pic .ico {
+  width: 28px;
+  height: 28px;
+}
+.way .words {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 .way b {
   font-size: 20px;
-  font-weight: 900;
+  font-weight: 700;
+  line-height: 1.2;
 }
 .way i {
   font-style: normal;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--mute);
-}
-.way .go {
-  font-size: 16px;
-  opacity: 0.6;
-}
-/* The shortcut above the ways to play: lower than they are, so that the board keeps its room. */
-.way.slim {
-  min-height: 56px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-.way.slim .pic {
-  width: 40px;
-  height: 40px;
-  font-size: 20px;
-}
-.way.slim b {
-  font-size: 17px;
-}
-/* Its line names a game and a way to play, and needs the width the arrow would take. */
-.way.slim .go {
-  display: none;
-}
-.way.slim i {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A short screen with the shortcut on it: four rows are made lower, so that the board is still a board. */
-@media (max-height: 700px) {
-  .actions:has(.way.slim) {
-    gap: 8px;
-  }
-  .actions:has(.way.slim) .way {
-    min-height: 58px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-  }
-  .actions:has(.way.slim) .way .pic {
-    width: 44px;
-    height: 44px;
-    font-size: 24px;
-  }
-  .actions:has(.way.slim) .way.slim {
-    min-height: 48px;
-  }
-  .actions:has(.way.slim) .way.slim .pic {
-    width: 36px;
-    height: 36px;
-    font-size: 18px;
-  }
+.way .value {
+  flex: none;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.way .go {
+  color: var(--accent);
+}
+/* The rows of Me lead to pages rather than into a game, and are lower. */
+.tab-me .way {
+  min-height: 60px;
+}
+.tab-me .way .pic {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.tab-me .way .pic .ico {
+  width: 24px;
+  height: 24px;
+}
+.tab-me .way b {
+  font-size: 17px;
+}
+/* The shortcut above the games: lower than a row, so that the games keep their room. */
+.way.slim {
+  min-height: 60px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.way.slim .pic {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.way.slim b {
+  font-size: 18px;
 }
 .way.primary {
-  background: linear-gradient(180deg, #ffc93a, #ff9f0a);
-  color: #2a1900;
+  background: linear-gradient(180deg, var(--action), var(--action-deep));
+  color: var(--on-action);
   border-color: transparent;
-  box-shadow: 0 8px 22px rgba(255, 170, 0, 0.35);
+  box-shadow: 0 8px 22px var(--action-glow);
 }
 .way.primary .pic {
-  background: rgba(255, 255, 255, 0.45);
+  background: color-mix(in srgb, var(--on-action) 14%, transparent);
+  color: var(--on-action);
 }
-.way.primary i {
-  color: #5c3d00;
+.way.primary i,
+.way.primary .go {
+  color: color-mix(in srgb, var(--on-action) 78%, transparent);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Themes: each look as a card in its own colours, with the two pictures as that look has them. */
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--panel);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-card.on {
+  border-color: var(--action);
+  box-shadow: 0 0 0 2px var(--action-glow);
+}
+.theme-card .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  height: 104px;
+  background: var(--art-deep);
+}
+.theme-card .pair .art {
+  min-width: 0;
+}
+.theme-card .foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 12px 0 16px;
+  background: var(--canvas);
+}
+.theme-card .foot b {
+  font-size: 18px;
+  font-weight: 700;
+}
+.theme-card .mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid var(--mute);
+  display: grid;
+  place-items: center;
+}
+.theme-card.on .mark {
+  border-color: transparent;
+  background: var(--action);
+  color: var(--on-action);
+}
+.theme-card .mark .ico {
+  width: 20px;
+  height: 20px;
+  stroke-width: 3;
 }
 
 /* The navigation bar: the three destinations, on every top-level screen. */
@@ -240,7 +527,7 @@ body {
   display: flex;
   justify-content: center;
   padding: 6px 8px calc(6px + var(--safe-b));
-  background: rgba(10, 12, 34, 0.94);
+  background: var(--bar);
   border-top: 1px solid var(--line);
 }
 .nav button {
@@ -251,31 +538,27 @@ body {
   background: transparent;
   color: var(--mute);
   font: inherit;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 1px;
 }
 .nav .icon {
-  font-size: 19px;
-  line-height: 1;
-  padding: 5px 20px;
+  display: grid;
+  place-items: center;
+  padding: 4px 20px;
   border-radius: 999px;
-  filter: grayscale(0.9);
-  opacity: 0.7;
   transition: background 0.15s ease;
 }
 .nav .on {
-  color: var(--ink);
+  color: var(--accent);
 }
 .nav .on .icon {
-  background: rgba(255, 180, 0, 0.22);
-  filter: none;
-  opacity: 1;
+  background: color-mix(in srgb, var(--action) 20%, transparent);
 }
 
 /* A screen below a destination: back arrow and title on top, its main action pinned at the bottom. */
@@ -283,23 +566,23 @@ body {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: calc(6px + var(--safe-t)) 8px 6px;
+  gap: 12px;
+  padding: calc(8px + var(--safe-t)) 16px 8px;
 }
 .back {
   width: 48px;
   height: 48px;
   flex: none;
   border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 24px;
+  border-radius: 16px;
+  background: var(--raised);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
   cursor: pointer;
 }
-.back:hover {
-  background: rgba(255, 255, 255, 0.1);
+.back:active {
+  background: var(--raised-2);
 }
 .action {
   flex: none;
@@ -307,7 +590,7 @@ body {
   justify-content: center;
   padding: 10px 16px calc(12px + var(--safe-b));
   border-top: 1px solid var(--line);
-  background: rgba(10, 12, 34, 0.94);
+  background: var(--bar);
 }
 .action .btn {
   width: min(460px, 100%);
@@ -318,7 +601,7 @@ body {
   gap: 10px;
   padding: 14px;
   border-radius: 20px;
-  background: rgba(28, 33, 76, 0.78);
+  background: var(--panel);
   border: 1px solid var(--line);
 }
 .field {
@@ -338,7 +621,7 @@ body {
   gap: 2px;
   padding: 12px 6px;
   border-radius: 16px;
-  background: rgba(28, 33, 76, 0.78);
+  background: var(--panel);
   border: 1px solid var(--line);
 }
 .stat .pic {
@@ -358,7 +641,7 @@ body {
   display: flex;
   flex-direction: column;
   border-radius: 16px;
-  background: rgba(28, 33, 76, 0.78);
+  background: var(--panel);
   border: 1px solid var(--line);
   overflow: hidden;
 }
@@ -398,8 +681,10 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.group-card .bot-pick .go {
-  opacity: 0.6;
+.group-card .bot-pick .go,
+.group-card .bot-pick .face,
+.group-card > .btn {
+  color: var(--accent);
 }
 .group-card > .btn {
   flex: none;
@@ -434,7 +719,7 @@ body {
   font-size: 16px;
 }
 .score-row.me {
-  background: rgba(255, 201, 58, 0.14);
+  background: color-mix(in srgb, var(--action) 16%, transparent);
 }
 .seat-row.waiting {
   opacity: 0.6;
@@ -456,27 +741,21 @@ h2 {
   font-weight: 800;
 }
 h3 {
-  font-size: 16px;
-  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
 }
 .logo {
-  font-size: 52px;
-  font-weight: 900;
-  letter-spacing: 2px;
-  line-height: 1;
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.2;
   text-align: center;
 }
+/* The second half is in Devanagari, whose letters hang from one line: it is never spaced out. */
 .logo span {
-  display: block;
-  /* The second half is in Devanagari, whose letters hang from one line: spacing them out would break it. */
-  font-size: 36px;
-  letter-spacing: 0;
-  line-height: 1.35;
-  margin: 2px 0 0;
-  background: linear-gradient(90deg, #ff5a5f, #ffb400, #17c3a2, #7a5cff);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent);
 }
 .tag {
   text-align: center;
@@ -523,7 +802,7 @@ label.check input {
   min-height: 48px;
   padding: 0 18px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--raised);
   color: var(--ink);
   font: inherit;
   font-size: 16px;
@@ -540,13 +819,13 @@ label.check input {
   transform: scale(0.97);
 }
 .btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--raised-2);
 }
 .btn.primary {
-  background: linear-gradient(180deg, #ffc93a, #ff9f0a);
-  color: #2a1900;
+  background: linear-gradient(180deg, var(--action), var(--action-deep));
+  color: var(--on-action);
   border-color: transparent;
-  box-shadow: 0 8px 22px rgba(255, 170, 0, 0.35);
+  box-shadow: 0 8px 22px var(--action-glow);
 }
 .btn.ghost {
   background: transparent;
@@ -581,7 +860,7 @@ label.check input {
   padding: 0 14px;
   border-radius: 14px;
   border: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--well);
   color: var(--ink);
   font: inherit;
   font-size: 16px;
@@ -593,7 +872,7 @@ label.check input {
   outline-offset: 1px;
 }
 select.input option {
-  background: #1a1f4a;
+  background: var(--panel);
 }
 .code-input {
   min-height: 56px;
@@ -606,20 +885,17 @@ select.input option {
 
 .seg {
   display: flex;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 14px;
-  background: rgba(0, 0, 0, 0.28);
+  gap: 8px;
 }
 .seg button {
   flex: 1;
   min-width: 0;
   min-height: 48px;
   padding: 6px 2px;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--mute);
+  border: 0;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--ink);
   font: inherit;
   font-size: 15px;
   font-weight: 800;
@@ -631,9 +907,8 @@ select.input option {
   gap: 3px;
 }
 .seg button.on {
-  background: rgba(255, 180, 0, 0.16);
-  border-color: var(--accent);
-  color: var(--ink);
+  background: var(--action);
+  color: var(--on-action);
 }
 .seg .pic {
   font-size: 20px;
@@ -667,7 +942,7 @@ select.input option {
   cursor: pointer;
 }
 .pick:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--raised);
 }
 .pick .face {
   width: 48px;
@@ -710,14 +985,14 @@ select.input option {
   padding: 4px 10px 4px 4px;
   border-radius: 14px;
   border: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--raised);
   color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .bot-pick:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--raised-2);
 }
 .bot-pick > span:nth-child(2) {
   display: flex;
@@ -750,7 +1025,7 @@ select.input option {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--raised);
   font-size: 19px;
 }
 .face.big {
@@ -762,7 +1037,7 @@ select.input option {
   min-height: 36px;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--raised);
 }
 
 /* Finding players: the seats fill as people arrive, and a clock counts down to the start. */
@@ -778,8 +1053,8 @@ select.input option {
   cursor: default;
 }
 .seeking .pick.here .face {
-  border-color: #5ee6a8;
-  background: rgba(94, 230, 168, 0.18);
+  border-color: var(--good);
+  background: color-mix(in srgb, var(--good) 18%, transparent);
   animation: pop 0.25s ease;
 }
 .seeking .pick.wanted {
@@ -843,7 +1118,7 @@ select.input option {
   flex: 1;
   height: 8px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--raised);
 }
 .bar i.on {
   background: var(--accent);
@@ -860,7 +1135,7 @@ select.input option {
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--well);
   border: 1px solid var(--line);
   font-size: 30px;
   font-weight: 900;
@@ -896,8 +1171,8 @@ select.input option {
   z-index: 50;
   padding: 10px 16px;
   border-radius: 999px;
-  background: #fff;
-  color: #14183a;
+  background: var(--ink);
+  color: var(--canvas);
   font-weight: 700;
   font-size: 14px;
   animation: pop 0.2s ease;
@@ -931,8 +1206,6 @@ select.input option {
   font: inherit;
   font-size: 13px;
   font-weight: 700;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 .panel {
@@ -945,8 +1218,6 @@ select.input option {
   border-radius: 999px;
   background: var(--glass);
   border: 2px solid transparent;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   transition:
     border-color 0.2s,
     box-shadow 0.2s,
@@ -993,8 +1264,8 @@ select.input option {
 /* A player who has left: drained of colour, crossed out and stamped, so that nobody waits for them. */
 .panel.left {
   opacity: 0.9;
-  border-color: #ff5a5f;
-  background: rgba(40, 14, 22, 0.82);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, var(--canvas));
 }
 .panel.left .avatar,
 .panel.left .who {
@@ -1015,9 +1286,9 @@ select.input option {
   white-space: nowrap;
   padding: 3px 10px;
   border-radius: 8px;
-  border: 2px solid #ff5a5f;
-  background: rgba(20, 6, 10, 0.9);
-  color: #ff7b7b;
+  border: 2px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--canvas));
+  color: var(--danger);
   font-size: 13px;
   font-weight: 900;
   letter-spacing: 1.5px;
@@ -1056,7 +1327,7 @@ select.input option {
   font-weight: 400;
   cursor: pointer;
   pointer-events: auto;
-  background: color-mix(in srgb, var(--c) 55%, #14183a);
+  background: color-mix(in srgb, var(--c) 55%, var(--canvas));
 }
 .six .avatar.bot {
   font-size: 17px;
@@ -1140,7 +1411,7 @@ select.input option {
   font-weight: 800;
   line-height: 14px;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--c) 70%, #fff);
+  color: color-mix(in srgb, var(--c) 70%, var(--ink));
   animation: nudge 1.4s ease-in-out infinite;
 }
 .status:empty,
@@ -1164,7 +1435,7 @@ select.input option {
   transform: translateX(-50%);
   padding: 12px 20px;
   border-radius: 999px;
-  background: rgba(8, 10, 30, 0.88);
+  background: var(--glass);
   border: 2px solid var(--accent);
   font-size: 16px;
   font-weight: 800;
@@ -1189,7 +1460,7 @@ select.input option {
 .toast {
   padding: 7px 14px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--glass);
   font-size: 13px;
   font-weight: 700;
   animation: pop 0.2s ease;
@@ -1239,7 +1510,7 @@ select.input option {
   flex: none;
   border: 0;
   border-radius: 50%;
-  background: linear-gradient(180deg, #ffc93a, #ff9f0a);
+  background: linear-gradient(180deg, var(--action), var(--action-deep));
   font-size: 22px;
   cursor: pointer;
   touch-action: none;
@@ -1257,7 +1528,7 @@ select.input option {
   inset: -4px;
   border-radius: 50%;
   pointer-events: none;
-  background: conic-gradient(#fff calc(var(--turn, 0) * 1turn), transparent 0);
+  background: conic-gradient(var(--ink) calc(var(--turn, 0) * 1turn), transparent 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
 }
@@ -1296,11 +1567,11 @@ select.input option {
 }
 /* Slid away from the button: letting go now sends nothing. */
 .mic.recording.away {
-  background: #4a4f70;
+  background: var(--raised-2);
   box-shadow: none;
 }
 .mic.resting {
-  background: #4a4f70;
+  background: var(--raised-2);
   cursor: default;
 }
 .mic.resting .glyph {
@@ -1310,7 +1581,7 @@ select.input option {
   animation: ring-empty var(--ms, 15000ms) linear forwards;
 }
 .mic.off {
-  background: #4a4f70;
+  background: var(--raised-2);
 }
 .voice-to {
   min-height: 34px;
@@ -1328,14 +1599,14 @@ select.input option {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #14183a;
+  background: var(--canvas);
   font-size: 13px;
   cursor: pointer;
   pointer-events: auto;
   opacity: 0.75;
 }
 .panel.speaking {
-  border-color: #fff;
+  border-color: var(--ink);
 }
 .panel.speaking .speaker {
   opacity: 1;
@@ -1367,7 +1638,7 @@ select.input option {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #14183a;
+  background: var(--canvas);
   font-size: 11px;
 }
 .panel.muted .speaker {
@@ -1394,7 +1665,7 @@ select.input option {
   align-items: center;
   padding: 9px 12px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--raised);
   text-align: left;
 }
 .rank .place {
@@ -1421,14 +1692,14 @@ select.input option {
   text-decoration: line-through;
 }
 .rank.gone .rhome {
-  color: #ff7b7b;
+  color: var(--danger);
   font-weight: 800;
 }
 .dice-stats {
   font-size: 12px;
   border-radius: 12px;
   padding: 8px 12px;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--well);
 }
 .ds-head,
 .ds-row {
@@ -1464,10 +1735,10 @@ select.input option {
   display: none;
 }
 .verify.ok {
-  color: #5ee6a8;
+  color: var(--good);
 }
 .verify.bad {
-  color: #ff7b7b;
+  color: var(--danger);
 }
 
 /* A wide screen has room beside the board: panels go in the corners and the board takes the full height. */
@@ -1595,10 +1866,10 @@ select.input option {
   gap: 10px;
   padding: 12px 14px;
   border-radius: 18px;
-  background: rgba(18, 21, 47, 0.93);
+  background: var(--panel);
   box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    0 10px 30px var(--shade),
+    inset 0 0 0 1px var(--line);
   transform: translateX(-50%);
   pointer-events: none;
   animation: peek-in 0.18s ease;

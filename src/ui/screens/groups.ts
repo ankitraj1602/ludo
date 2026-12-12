@@ -6,6 +6,7 @@ import { canShare, share } from '../../platform';
 import { playerId } from '../../player';
 import { sfx } from '../../view/audio';
 import { h } from '../dom';
+import { icon } from '../icons';
 import type { Shell } from '../shell';
 import { button, flash } from '../widgets';
 
@@ -35,9 +36,9 @@ export function groupCard(app: Shell, group: Group, back: () => void): HTMLEleme
           app.openGroup(group);
         },
       },
-      h('span', { class: 'face' }, '👥'),
+      h('span', { class: 'face' }, icon('friends')),
       h('span', {}, h('b', {}, groupName(group)), h('i', {}, games ? m.groups.summary(games, leading, leader.wins) : m.groups.noGames)),
-      h('span', { class: 'go' }, '▶'),
+      icon('chevron', 'go'),
     ),
     h(
       'button',
@@ -49,7 +50,7 @@ export function groupCard(app: Shell, group: Group, back: () => void): HTMLEleme
           app.groupScores(group, back);
         },
       },
-      '🏆',
+      icon('trophy'),
     ),
   );
 }

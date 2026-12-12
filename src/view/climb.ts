@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { lastSquare, type Track } from '../engine/snakes';
 import { type ArtId, artOf, picture } from './art';
+import { frame, mat, TRIM_HEIGHT, TRIM_REACH, TRIM_Y } from './dress';
 
 /** Width of the grid of squares, in the units of the Ludo board, so that both fill the screen alike. */
 const GRID = 15;
@@ -23,7 +24,6 @@ const GLOW_S = 2.6;
 const POP_S = 1.15;
 const STIR_S = 0.55;
 
-const IVORY = '#f6f2e9';
 const PALE = '#dcebf5';
 /** A square that sends a pawn up is tinted green, one that sends it down red: readable without the pictures, and without words. */
 const UP = '#c5ecc9';
@@ -85,7 +85,7 @@ export function buildClimb(track: Track): ClimbBoard {
   const at = (n: number, y: number) => new THREE.Vector3(centre(n).x, y, centre(n).z);
 
   const group = new THREE.Group();
-  const mat = (color: string, roughness = 0.55, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+  const { base, floor, trim, square } = frame();
   const add = (
     geo: THREE.BufferGeometry,
     material: THREE.Material,
@@ -101,18 +101,24 @@ export function buildClimb(track: Track): ClimbBoard {
     return mesh;
   };
 
-  add(new RoundedBoxGeometry(GRID + 2, 0.9, depth + 2, 6, 0.45), mat('#151a3a', 0.35, 0.3), new THREE.Vector3(0, -0.46, 0), true);
-  add(new RoundedBoxGeometry(GRID + 0.5, 0.1, depth + 0.5, 2, 0.05), mat('#0d1128', 0.8), new THREE.Vector3(0, -0.04, 0));
+  add(new RoundedBoxGeometry(GRID + 2, 0.9, depth + 2, 6, 0.45), base, new THREE.Vector3(0, -0.46, 0), true);
+  add(
+    new RoundedBoxGeometry(GRID + 0.5 + 2 * TRIM_REACH, TRIM_HEIGHT, depth + 0.5 + 2 * TRIM_REACH, 2, 0.05),
+    trim,
+    new THREE.Vector3(0, TRIM_Y, 0),
+  );
+  add(new RoundedBoxGeometry(GRID + 0.5, 0.1, depth + 0.5, 2, 0.05), floor, new THREE.Vector3(0, -0.04, 0));
   add(
     new RoundedBoxGeometry(GRID - 0.1, STRIP_TOP, STRIP - 0.25, 3, 0.04),
-    mat('#232a55', 0.6),
+    // The strip the pawns wait on: the floor, a shade nearer to the light.
+    mat(`#${floor.color.clone().lerp(new THREE.Color('#ffffff'), 0.14).getHexString()}`, 0.6),
     new THREE.Vector3(0, STRIP_TOP / 2, stripZ + 0.05),
   );
 
   const ups = new Set(track.ladders.map(([from]) => from));
   const downs = new Set(track.snakes.map(([from]) => from));
   const tileGeo = new RoundedBoxGeometry(cell * 0.95, TILE_TOP, cell * 0.95, 3, 0.05);
-  const tones = { ivory: mat(IVORY, 0.5), pale: mat(PALE, 0.5), up: mat(UP, 0.5), down: mat(DOWN, 0.5), goal: mat(GOAL, 0.35) };
+  const tones = { ivory: mat(square, 0.5), pale: mat(PALE, 0.5), up: mat(UP, 0.5), down: mat(DOWN, 0.5), goal: mat(GOAL, 0.35) };
   for (let n = 1; n <= last; n++) {
     const row = Math.floor((n - 1) / cols);
     const tone =

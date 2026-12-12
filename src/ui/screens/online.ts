@@ -1,111 +1,22 @@
-// Playing online: the screen that offers the ways to do it, the waiting room
-// of a game with anyone, and a room of friends before the game.
+// Playing online: the waiting room of a game with anyone, and a room of
+// friends before the game.
 
 import { LEVEL_IDS, type Level } from '../../ai/bots';
 import { canTeam, seatsFor } from '../../engine/game';
 import { isPlay } from '../../engine/play';
 import { isTrack } from '../../engine/snakes';
-import { findGroup, groups } from '../../groups';
+import { findGroup } from '../../groups';
 import { m } from '../../i18n';
 import { FORMATS, type FormatId } from '../../matchmaking/protocol';
-import { SERVER } from '../../net/link';
 import { groupLink, inviteLink } from '../../platform';
-import { CODE_LENGTH, cleanCode, cleanName, type LobbyInfo, ROOM_BOTS, type Settings } from '../../table/protocol';
+import { cleanCode, cleanName, familyOf, type LobbyInfo, ROOM_BOTS, type Settings } from '../../table/protocol';
 import { SEAT_COLORS } from '../../view/scene';
 import { h } from '../dom';
 import type { Shell } from '../shell';
-import {
-  button,
-  check,
-  levelChoices,
-  modePicker,
-  myName,
-  nameInput,
-  PLAYER_COUNTS,
-  playName,
-  segmented,
-  shareRow,
-  teamLabel,
-} from '../widgets';
-import { groupCard, groupName } from './groups';
+import { button, check, levelChoices, modePicker, myName, PLAYER_COUNTS, playName, segmented, shareRow, teamLabel } from '../widgets';
+import { groupName } from './groups';
 
 const asLevel = (level: unknown): Level => (LEVEL_IDS.includes(level as Level) ? (level as Level) : 'pro');
-
-/** Play online: with anyone, with the same friends as before, or in a room made or joined with a number. */
-export function onlineScreen(app: Shell, prefill = ''): void {
-  if (!SERVER) return app.sheet(m.online.title, () => app.home(), [h('p', { class: 'tag' }, m.online.off)]);
-  const code = h('input', {
-    class: 'input code-input',
-    placeholder: '0'.repeat(CODE_LENGTH),
-    maxlength: CODE_LENGTH,
-    value: prefill,
-    inputmode: 'numeric',
-    autocomplete: 'off',
-    'aria-label': m.online.roomNumber,
-    oninput: () => {
-      code.value = cleanCode(code.value);
-    },
-  });
-  const joining = h(
-    'div',
-    { class: 'group' },
-    h('h3', {}, m.online.joinTitle),
-    h('p', { class: 'fine left' }, m.online.joinText),
-    code,
-    button(
-      m.online.join,
-      () => {
-        const number = cleanCode(code.value);
-        if (number.length !== CODE_LENGTH) return app.flash(m.online.digits(CODE_LENGTH));
-        app.joinRoom(number);
-      },
-      prefill ? 'primary' : '',
-    ),
-  );
-  const starting = h(
-    'div',
-    { class: 'group' },
-    h('h3', {}, m.online.makeTitle),
-    h('p', { class: 'fine left' }, m.online.makeText),
-    button(m.online.make, () => app.makeRoom()),
-  );
-  const anyone = h(
-    'div',
-    { class: 'group' },
-    h('h3', {}, m.online.anyoneTitle),
-    h('p', { class: 'fine left' }, m.online.anyoneText),
-    // One line for each game: its picture and name, and a button for each size of table.
-    h('label', {}, `🎲 ${m.games.ludo}`),
-    h(
-      'div',
-      { class: 'row' },
-      button('👤👤  2', () => app.anyone('duel'), prefill ? '' : 'primary big'),
-      button('👥👥  4', () => app.anyone('table'), prefill ? '' : 'primary big'),
-    ),
-    h('label', {}, `🐍 ${m.games.snakes}`),
-    h(
-      'div',
-      { class: 'row' },
-      button('👥👥  4', () => app.anyone('snakes'), prefill ? '' : 'primary big'),
-    ),
-  );
-  // The people played with before: one tap opens their room again, with no number to pass round.
-  const saved = groups();
-  const again =
-    saved.length > 0 &&
-    h(
-      'div',
-      { class: 'group' },
-      h('h3', {}, m.online.sameFriends),
-      ...saved.slice(0, 4).map((group) => groupCard(app, group, () => app.online())),
-    );
-  // Someone who arrived by an invitation link is here to join.
-  app.sheet(m.online.title, () => app.home(), [
-    ...(prefill ? [joining, anyone, again, starting] : [anyone, again, starting, joining]),
-    h('label', {}, m.myName),
-    nameInput(),
-  ]);
-}
 
 /**
  * The waiting room of a game with anyone: who has come so far, and how long
@@ -117,7 +28,7 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
   const names = lobby ? lobby.names.map(cleanName) : [myName()];
   const clock = h('b', { class: 'countdown' });
   const face = (icon: string, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, icon), label);
-  app.sheet(m.online.seekTitle, () => app.online(), [
+  app.sheet(m.online.seekTitle, () => app.game(familyOf(FORMATS[format].mode)), [
     h(
       'div',
       { class: 'group seeking' },
@@ -232,7 +143,7 @@ export function roomScreen(app: Shell, lobby: LobbyInfo): void {
   };
   app.sheet(
     ours ? m.room.ours : owner ? m.room.mine : m.room.numbered(code),
-    () => app.online(),
+    () => app.friends(),
     [
       invite,
       people,

@@ -7,13 +7,13 @@ import { isPlay, type PlayId } from '../../engine/play';
 import { isTrack } from '../../engine/snakes';
 import { m } from '../../i18n';
 import { botSeat, type SeatInfo } from '../../session';
-import { cleanName, NAME_LENGTH } from '../../table/protocol';
+import { cleanName, type Family, familyOf, NAME_LENGTH } from '../../table/protocol';
 import { sfx } from '../../view/audio';
 import { SEAT_COLORS } from '../../view/scene';
 import { type Child, h, store } from '../dom';
 import { recordOf } from '../records';
 import type { Shell } from '../shell';
-import { button, check, levelChoices, MEDALS, modePicker, numbers, PLAYER_COUNTS, segmented, teamLabel } from '../widgets';
+import { button, check, FIRST, levelChoices, MEDALS, modePicker, numbers, PLAYER_COUNTS, segmented, teamLabel } from '../widgets';
 
 /** What the player last chose on the new-game screen. */
 interface Table {
@@ -62,12 +62,16 @@ function seating(table: Table, lineup: BotId[], names: string[]): SeatInfo[] {
 }
 
 /**
- * New game on this phone. Against the computer there is one person and the
- * rest are computer players; with friends, any number of people share the
- * phone and computer players can fill more seats.
+ * New game on this phone, of the game the player came here for. Against the
+ * computer there is one person and the rest are computer players; with
+ * friends, any number of people share the phone and computer players can
+ * fill more seats.
  */
-export function setupScreen(app: Shell, kind: 'computer' | 'phone'): void {
+export function setupScreen(app: Shell, kind: 'computer' | 'phone', family: Family): void {
   const table = lastTable();
+  // What was chosen last is offered again, if it was of this game.
+  if (familyOf(table.mode) !== family) table.mode = FIRST[family];
+  if (isTrack(table.mode)) table.teams = false;
   table.people = kind === 'computer' ? 1 : Math.max(2, table.people);
   table.count = Math.max(table.count, table.people);
   if (!canTeam(table.count)) table.teams = false;
@@ -171,8 +175,8 @@ export function setupScreen(app: Shell, kind: 'computer' | 'phone'): void {
       );
 
     app.sheet(
-      kind === 'computer' ? m.setup.computer : m.setup.friends,
-      () => app.home(),
+      kind === 'computer' ? m.home.computer : m.home.phone,
+      () => app.game(family),
       [
         h('div', { class: 'group' }, ...sizes),
         rivals,
@@ -180,11 +184,15 @@ export function setupScreen(app: Shell, kind: 'computer' | 'phone'): void {
           'div',
           { class: 'group' },
           h('label', {}, m.setup.game),
-          modePicker(table.mode, table.count, (mode) => {
-            table.mode = mode;
-            if (isTrack(mode)) table.teams = false;
-            render();
-          }),
+          modePicker(
+            table.mode,
+            table.count,
+            (mode) => {
+              table.mode = mode;
+              render();
+            },
+            true,
+          ),
           !snakes() &&
             canTeam(table.count) &&
             check(teamLabel(table.count), table.teams, (on) => {

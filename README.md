@@ -214,6 +214,15 @@ What is kept about a player is little: on the phone, their name, records, medals
 - **Nothing is kept for ever.** Records nobody has added to for two years are deleted by a daily job, and a group nobody has played in for two years deletes itself.
 - **The privacy policy** is served by the game server at `/privacy` (`server/src/privacy.ts`) and linked from the Me tab. It says the above in plain words. It has to be reviewed before a release, and changed when advertising is added. The rules for voice notes are beside it at `/rules` (`server/src/rules.ts`).
 
+## Looks and pictures
+
+The game has three looks, which a player chooses under Me, then Themes: Jewel (dark lacquer and brass, the first one), Modern (deep blue with a lit edge) and Royal (white marble, lapis and gold, the light one, for reading in daylight). A look changes colours and materials and nothing else: every screen is laid out the same in all three, and the colours that tell the players apart never change. The choice is kept on the phone.
+
+- The colours of the screens are in `src/ui/styles.css`, one block of named values for each look; the rest of the file uses the names only. `src/theme.ts` keeps the choice, sets the `data-theme` attribute that picks the block, and holds what the 3D table is made of in each look (`TABLES`). `src/view/dress.ts` turns that into the materials both boards are built from, and the boards are built again when the look changes.
+- A new look is a block in `styles.css`, an entry in `TABLES`, its id in `THEME_IDS` and its name in the catalogue. A test fails if a look has no table.
+- Every picture is drawn in this repository as a vector drawing: no photographs, nothing bought in, and nothing made by a picture generator. The two large pictures are `src/ui/art/ludo.ts` and `snakes.ts`, built from the parts in `art/kit.ts`; they take the colours of their setting from the look and keep the colours of the pieces. The small pictures beside the words are in `src/ui/icons.ts`. The typeface is Baloo 2 (SIL Open Font License), which has Latin and Devanagari in one design; it is part of the app and nothing is fetched.
+- While a screen covers the table, the table is not drawn (`BoardView.rest`), so the menus cost a cheap phone nothing.
+
 ## Languages
 
 Every word the player sees comes from one catalogue (`src/i18n/en.ts`), reached as `m.…`; nothing else in the app holds display text, including the computer players' names and lines. A sentence with a number or a name in it is a function, so that a language can put it where it belongs. A second language is a second file of the same shape (the type checker says what is missing), one line in `LANGUAGES` in `src/i18n/index.ts`, and a picker on the Me tab, which does not exist yet. The phone's own language is chosen at the start if the app has it.
@@ -262,7 +271,7 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/engine/` | The rules of both games: Ludo (`game.ts`, `board.ts`) and Snakes & Ladders (`snakes.ts`), each pure and deterministic, `(state, action) -> (state, events)`; the dice generator they share (`rng.ts`); and `play.ts`, through which everything that does not care which game it is goes. |
 | `src/ai/` | The cast, their characters at each level, the look-ahead search and the win-chance model. |
 | `scripts/` | Bot lab (arena, sparring bots, self-play training, tuning), the matchmaking and Snakes & Ladders simulations, the end-to-end server test and the load test. Not shipped in the app. |
-| `src/view/` | three.js boards (`climb.ts` builds the Snakes & Ladders one, `art.ts` and `art/` hold the drawings on its squares), tokens, dice, animation, sound. |
+| `src/view/` | three.js boards (`climb.ts` builds the Snakes & Ladders one, `art.ts` and `art/` hold the drawings on its squares, `dress.ts` the materials of the chosen look), tokens, dice, animation, sound. |
 | `src/table/` | A table on the game server: the messages (`protocol.ts`) and the logic that seats people, runs the game and its computer players, and decides what happens when someone goes (`table.ts`). No Cloudflare in it. |
 | `src/matchmaking/` | Which table a player who wants to play with anyone goes to. |
 | `server/` | The Cloudflare Worker: routes, the Durable Objects around `src/table/` and `src/matchmaking/`, limits, retries, logs, and the database's schema. |
@@ -276,7 +285,8 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/session.ts` | Shows and drives one game on the phone, whether the phone runs it or the server does. |
 | `src/kept.ts` | The game on this phone that was not finished, written down so that it can be continued, and the kind of game played last. |
 | `src/voice/` | Voice notes on the phone: recording and playing them (`sound.ts`), and whose are played and who is muted (`settings.ts`). `src/ui/voice.ts` is the microphone button and what goes with it in a game. |
-| `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is the panels around the board. |
+| `src/theme.ts` | The three looks: which is chosen, and what the 3D table is made of in each. |
+| `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is the panels around the board; `icons.ts` and `art/` are the pictures. |
 | `src/platform.ts` | The few native-app differences (share sheet, back button, invite links). |
 
 Set `VITE_PUBLIC_URL` at build time to the address where the web build is hosted, so invite links created inside the native app point somewhere friends can open. Set `VITE_SERVER_URL` to the game server's address to turn on online play.

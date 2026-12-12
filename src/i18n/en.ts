@@ -182,7 +182,7 @@ export const en = {
 
   title: 'Ludo Baithak',
   /** The two halves of the name as the first screen draws it. */
-  logo: ['LUDO', 'बैठक'] as [string, string],
+  logo: ['Ludo', 'बैठक'] as [string, string],
   /** What somebody who has typed no name is called, and the people sharing a phone. */
   player: 'Player',
   playerNumber: (n: number) => `Player ${n}`,
@@ -191,20 +191,22 @@ export const en = {
 
   back: 'Back',
   close: 'Close',
-  play: '▶  Play',
+  play: 'Play',
   copied: 'Copied',
   myName: 'My name',
   yourName: 'Your name',
 
-  nav: { play: 'Play', medals: 'Medals', me: 'Me' },
+  nav: { play: 'Play', friends: 'Friends', me: 'Me' },
 
   home: {
     computer: 'Computer',
     computerNote: 'Play now',
-    friends: 'Friends',
-    friendsNote: 'On this phone',
+    phone: 'On this phone',
+    phoneNote: 'Pass the phone',
     online: 'Online',
-    onlineNote: 'Anyone, or friends far away',
+    onlineNote: 'Meet other players',
+    friends: 'Friends',
+    friendsNote: 'Invite by number',
     goOn: 'Continue',
     again: 'Play again',
     /** A game in a few words: which game, and the way it is played. */
@@ -213,6 +215,26 @@ export const en = {
   },
 
   games: { ludo: 'Ludo', snakes: 'Snakes & Ladders' },
+
+  /** The page of friends: a room made or joined with a number, and the people played with before. */
+  friends: {
+    title: 'Friends',
+    join: 'Join with a number',
+    make: 'Make a room',
+    makeNote: 'You get a number to send to your friends.',
+    groups: 'Your groups',
+  },
+
+  /** Looking for a game with anyone. */
+  find: {
+    players: 'Players',
+    go: 'Find players',
+  },
+
+  themes: {
+    title: 'Themes',
+    names: { jewel: 'Jewel', modern: 'Modern', royal: 'Royal' },
+  },
   modes,
   tracks,
   levels,
@@ -238,12 +260,15 @@ export const en = {
 
   me: {
     title: 'Me',
+    statistics: 'Statistics',
+    settings: 'Settings',
+    played: 'Played',
+    won: 'Won',
     computer: '🤖 Against the computer',
     people: '🎲 Ludo against people',
     snakes: '🐍 Snakes & Ladders against people',
     anyone: '🌍 With anyone',
     withFriends: '👥 With friends',
-    friends: '👥 Groups of friends',
     rivals: '🤝 You and your friends',
     noRivals: 'Play in a room with a friend. Who won how often is kept here.',
     games: 'Games',
@@ -301,8 +326,6 @@ export const en = {
   },
 
   setup: {
-    computer: '🤖 Computer',
-    friends: '👥 Friends',
     players: 'Players',
     people: '👥 People',
     computers: '🤖 Computer players',
@@ -428,15 +451,7 @@ export const en = {
   },
 
   online: {
-    title: '🌐 Online',
     off: 'Playing online is not switched on in this version of the app.',
-    anyoneTitle: '🌍 Play with anyone',
-    anyoneText: 'We find other players for you.',
-    sameFriends: '⭐ Same friends again',
-    makeTitle: '🏠 Make a room',
-    makeText: 'You get a number to send to your friends.',
-    make: 'Make a room',
-    joinTitle: '🔢 Join a room',
     joinText: 'Type the number your friend sent you.',
     join: 'Join',
     roomNumber: 'Room number',

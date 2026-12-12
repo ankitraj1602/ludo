@@ -3,12 +3,15 @@ import { Capacitor } from '@capacitor/core';
 import { startLanguage } from './i18n';
 import { identify } from './player';
 import { watchErrors } from './report';
+import { startTheme } from './theme';
 import { App } from './ui/app';
 import { BoardView } from './view/scene';
 
 // First of all, so that a fault in starting up is reported too.
 watchErrors(Capacitor.getPlatform());
 
+// Before anything is drawn at all, so that the first frame is already in the player's colours.
+startTheme();
 // Before anything is drawn that has words on it.
 startLanguage();
 

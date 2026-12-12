@@ -8,8 +8,9 @@
 //   - Nothing has to be typed to play. Names are optional and room codes are digits.
 //   - Each screen asks for little, already has a working answer chosen, and has
 //     one large button at the bottom, within reach of a thumb, that goes on.
-//   - Three top-level places (Play, Medals, Me) sit on a bottom navigation bar,
-//     as Android's guidance has it. Play offers the three ways to play and nothing else.
+//   - Three top-level places (Play, Friends, Me) sit on a bottom navigation bar,
+//     as Android's guidance has it. Play offers the two games and nothing else;
+//     a game's own page offers the ways to play it.
 //   - Screens below those have a back arrow at the top. Dialogs (leave game,
 //     errors, results) are cards over what is behind them.
 //
@@ -39,11 +40,23 @@ import { sfx } from '../view/audio';
 import type { BoardView } from '../view/scene';
 import { type Child, h } from './dom';
 import { Hud } from './hud';
+import { type IconId, icon } from './icons';
 import { noteGame } from './records';
 import { deleteScreen, moveInScreen, moveOutScreen } from './screens/data';
 import { groupScreen } from './screens/groups';
-import { homeScreen, medalsScreen, meScreen } from './screens/home';
-import { onlineScreen, roomScreen, seekingScreen } from './screens/online';
+import {
+  accountScreen,
+  findScreen,
+  friendsScreen,
+  gameScreen,
+  homeScreen,
+  medalsScreen,
+  meScreen,
+  settingsScreen,
+  statisticsScreen,
+  themesScreen,
+} from './screens/home';
+import { roomScreen, seekingScreen } from './screens/online';
 import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
@@ -54,10 +67,10 @@ import { button, flash, kindLabel, myName } from './widgets';
 const MATCH_LEVEL: Level = 'easy';
 /** A computer player that takes over from somebody who had to go plays as well as an ordinary person. */
 const STAND_IN_LEVEL: Level = 'pro';
-const TABS: [Tab, string][] = [
-  ['play', '🎲'],
-  ['medals', '🏅'],
-  ['me', '👤'],
+const TABS: [Tab, IconId][] = [
+  ['play', 'die'],
+  ['friends', 'friends'],
+  ['me', 'me'],
 ];
 
 export class App implements Shell, Host {
@@ -110,7 +123,7 @@ export class App implements Shell, Host {
     const room = cleanCode(params.get('room') ?? '');
     const group = findGroup(params.get('g') ?? '');
     if (group) this.openGroup(group);
-    else if (room.length === CODE_LENGTH) this.online(room);
+    else if (room.length === CODE_LENGTH) this.friends(room);
     else if (!(SERVER && this.net.resume())) this.home();
   }
 
@@ -126,15 +139,17 @@ export class App implements Shell, Host {
     this.ticker = 0;
     if (node) this.ui.replaceChildren(node);
     else this.ui.replaceChildren();
+    // A page covers the table completely: there is nothing of it to draw until the page goes.
+    this.view.rest(node?.classList.contains('page') ?? false);
   }
 
   page(tab: Tab, ...kids: Child[]): void {
     this.back = tab === 'play' ? null : () => this.home();
-    const open: Record<Tab, () => void> = { play: () => this.home(), medals: () => this.medals(), me: () => this.me() };
+    const open: Record<Tab, () => void> = { play: () => this.home(), friends: () => this.friends(), me: () => this.me() };
     const nav = h(
       'nav',
       { class: 'nav' },
-      ...TABS.map(([id, icon]) =>
+      ...TABS.map(([id, picture]) =>
         h(
           'button',
           {
@@ -145,7 +160,7 @@ export class App implements Shell, Host {
               open[id]();
             },
           },
-          h('span', { class: 'icon' }, icon),
+          h('span', { class: 'icon' }, icon(picture)),
           m.nav[id],
         ),
       ),
@@ -172,7 +187,7 @@ export class App implements Shell, Host {
                 back();
               },
             },
-            '←',
+            icon('back'),
           ),
           h('h2', {}, title),
         ),
@@ -200,28 +215,52 @@ export class App implements Shell, Host {
   home(): void {
     this.leaveGame();
     homeScreen(this);
-    this.fitBoard();
   }
 
-  medals(): void {
-    medalsScreen(this);
+  friends(room = ''): void {
+    this.leaveGame();
+    friendsScreen(this, room);
   }
 
   me(): void {
     meScreen(this);
   }
 
-  setup(kind: 'computer' | 'phone'): void {
-    setupScreen(this, kind);
+  game(family: Family): void {
+    this.leaveGame();
+    gameScreen(this, family);
+  }
+
+  setup(kind: 'computer' | 'phone', family: Family): void {
+    setupScreen(this, kind, family);
+  }
+
+  find(family: Family): void {
+    findScreen(this, family);
+  }
+
+  statistics(): void {
+    statisticsScreen(this);
+  }
+
+  medals(): void {
+    medalsScreen(this);
+  }
+
+  themes(): void {
+    themesScreen(this);
+  }
+
+  settings(): void {
+    settingsScreen(this);
+  }
+
+  account(): void {
+    accountScreen(this);
   }
 
   profile(id: BotId, back: () => void, dialog = false): void {
     profileScreen(this, id, back, dialog);
-  }
-
-  online(room = ''): void {
-    this.leaveGame();
-    onlineScreen(this, room);
   }
 
   groupScores(group: Group, back: () => void): void {
@@ -400,13 +439,8 @@ export class App implements Shell, Host {
       const { top, bottom } = this.hud.insets();
       return this.view.setInsets(top, bottom);
     }
-    const hero = this.ui.querySelector('.hero')?.getBoundingClientRect();
-    const actions = this.ui.querySelector('.actions')?.getBoundingClientRect();
-    const nav = this.ui.querySelector('.nav')?.getBoundingClientRect();
-    if (!hero || !actions || !nav) return;
-    // On a wide screen the title and buttons are beside the board, so only the navigation bar is in its way.
-    const beside = actions.left >= hero.right;
-    this.view.setInsets(beside ? 8 : hero.bottom + 8, window.innerHeight - (beside ? nav.top : actions.top) + 8);
+    // Outside a game the table shows only behind a dialog, and has the screen to itself.
+    this.view.setInsets(8, 8);
   }
 
   private confirmLeave(): void {

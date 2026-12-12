@@ -21,7 +21,7 @@ function problem(app: Shell, text: string): void {
   app.dialog(
     h('h2', {}, m.online.problem),
     h('p', { class: 'tag' }, text),
-    button(m.back, () => app.me(), 'primary'),
+    button(m.back, () => app.account(), 'primary'),
   );
 }
 
@@ -38,7 +38,7 @@ export async function moveOutScreen(app: Shell): Promise<void> {
   const data = pack();
   const reply = data ? await moveOut(data) : 'reach';
   if (typeof reply === 'string') return failed(app, reply);
-  app.sheet(m.data.move, () => app.me(), [
+  app.sheet(m.data.move, () => app.account(), [
     h(
       'div',
       { class: 'group' },
@@ -80,14 +80,14 @@ export function moveInScreen(app: Shell): void {
       h(
         'div',
         { class: 'row' },
-        button(m.data.keep, () => app.me(), 'ghost'),
+        button(m.data.keep, () => app.account(), 'ghost'),
         button(m.data.replace, () => void take(number), 'primary'),
       ),
     );
   };
   app.sheet(
     m.data.move,
-    () => app.me(),
+    () => app.account(),
     [h('div', { class: 'group' }, h('h3', {}, m.data.enterTitle), h('p', { class: 'fine left' }, m.data.enterText), code)],
     button(m.data.take, confirm, 'primary big'),
   );
@@ -110,7 +110,7 @@ export function deleteScreen(app: Shell): void {
     h(
       'div',
       { class: 'row' },
-      button(m.data.keep, () => app.me(), 'primary'),
+      button(m.data.keep, () => app.account(), 'primary'),
       button(m.data.deleteNow, () => void remove(), 'ghost'),
     ),
   );
