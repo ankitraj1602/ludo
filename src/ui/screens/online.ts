@@ -12,6 +12,7 @@ import { groupLink, inviteLink } from '../../platform';
 import { cleanCode, cleanName, familyOf, type LobbyInfo, ROOM_BOTS, type Settings } from '../../table/protocol';
 import { SEAT_COLORS } from '../../view/scene';
 import { h } from '../dom';
+import { icon } from '../icons';
 import type { Shell } from '../shell';
 import { button, check, levelChoices, modePicker, myName, PLAYER_COUNTS, playName, segmented, shareRow, teamLabel } from '../widgets';
 import { groupName } from './groups';
@@ -27,7 +28,7 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
   const { seats } = FORMATS[format];
   const names = lobby ? lobby.names.map(cleanName) : [myName()];
   const clock = h('b', { class: 'countdown' });
-  const face = (icon: string, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, icon), label);
+  const face = (mark: string, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, mark), label);
   app.sheet(m.online.seekTitle, () => app.game(familyOf(FORMATS[format].mode)), [
     h(
       'div',
@@ -35,8 +36,9 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
       h(
         'div',
         { class: 'faces' },
-        ...names.map((name) => face('🙂', name, 'here')),
-        ...Array.from({ length: Math.max(0, seats - names.length) }, () => face('❔', '…', 'wanted')),
+        // Whoever is here is shown by the first letter of their name, as beside the board.
+        ...names.map((name) => face(name.slice(0, 1).toUpperCase(), name, 'here')),
+        ...Array.from({ length: Math.max(0, seats - names.length) }, () => face('?', '…', 'wanted')),
       ),
       h('p', { class: 'tag' }, m.online.looking),
       clock,
@@ -78,7 +80,7 @@ export function roomScreen(app: Shell, lobby: LobbyInfo): void {
     ? h(
         'div',
         { class: 'group' },
-        h('h3', {}, `👥 ${group ? groupName(group) : m.room.ourRoom}`),
+        h('h3', {}, icon('friends'), group ? groupName(group) : m.room.ourRoom),
         h('p', { class: 'fine left' }, waiting.length ? m.room.friendsCome : m.room.everyoneHere),
         waiting.length > 0 && group && shareRow(m.room.callFriends(m.title), groupLink(group.id)),
       )
@@ -99,11 +101,11 @@ export function roomScreen(app: Shell, lobby: LobbyInfo): void {
         { class: 'seat-row', style: `--c:${SEAT_COLORS[colors[i] ?? 0]}` },
         h('span', { class: 'dot' }),
         h('span', { class: 'joined' }, i === lobby.you ? m.you(name) : name),
-        i === 0 && h('span', { class: 'blurb', title: m.room.starts }, '👑'),
+        i === 0 && h('span', { class: 'blurb host', title: m.room.starts }, icon('crown')),
       ),
     ),
     ...waiting.map((name) =>
-      h('div', { class: 'seat-row waiting' }, h('span', { class: 'dot' }), h('span', { class: 'blurb' }, m.room.coming(name))),
+      h('div', { class: 'seat-row waiting' }, h('span', { class: 'dot' }), h('span', { class: 'blurb' }, icon('wait'), name)),
     ),
     ...Array.from({ length: bots }, (_, k) => {
       const bot = ROOM_BOTS[(names.length + k - 1) % ROOM_BOTS.length];

@@ -207,18 +207,18 @@ export function statisticsScreen(app: Shell): void {
   const medals = BOT_IDS.reduce((sum, id) => sum + beatenAt(id).length, 0);
   const computer = tallyOf('computer');
   const { ludo, snakes, friends } = myRecord();
-  const stat = (picture: string, value: string | number, label: string) =>
-    h('div', { class: 'stat' }, h('span', { class: 'pic' }, picture), h('b', {}, String(value)), h('span', {}, label));
+  const stat = (picture: IconId, value: string | number, label: string) =>
+    h('div', { class: 'stat' }, h('span', { class: 'pic' }, icon(picture)), h('b', {}, String(value)), h('span', {}, label));
   /** One line of a breakdown: what it is of, and how many were played and won. */
   const line = (label: string, [played, won]: Cell) =>
     played > 0 && h('div', { class: 'tally-row' }, h('span', {}, label), h('b', {}, counts(played, won)));
   /** A friend in one of the two games: the game's picture, their name, the games together and who won how many. */
-  const friendRow = (picture: string, friend: FriendRecord, [together, mine, theirs]: Versus) =>
+  const friendRow = (picture: IconId, friend: FriendRecord, [together, mine, theirs]: Versus) =>
     together > 0 &&
     h(
       'div',
       { class: 'tally-row' },
-      h('span', {}, `${picture} ${friend.name}`),
+      h('span', {}, icon(picture), friend.name),
       h('b', {}, `${m.me.together(together)}   ${m.me.score(mine, theirs)}`),
     );
   // The server keeps this record. If the copy here may be behind, it is asked for, and the page drawn again with it.
@@ -234,19 +234,19 @@ export function statisticsScreen(app: Shell): void {
     h(
       'div',
       { class: 'stats' },
-      stat('🎲', computer.games, m.me.games),
-      stat('🏆', computer.wins, m.me.wins),
-      stat('🔥', computer.best, m.me.streak),
-      stat('🏅', `${medals}/${BOT_IDS.length * LEVEL_IDS.length}`, m.me.medals),
+      stat('die', computer.games, m.me.games),
+      stat('trophy', computer.wins, m.me.wins),
+      stat('flame', computer.best, m.me.streak),
+      stat('medal', `${medals}/${BOT_IDS.length * LEVEL_IDS.length}`, m.me.medals),
     ),
     h('label', {}, m.me.people),
     h(
       'div',
       { class: 'stats' },
-      stat('🎲', ludo.played, m.me.games),
-      stat('🏆', ludo.won, m.me.wins),
-      stat('📈', m.me.percent(share([ludo.played, ludo.won])), m.me.share),
-      stat('🔥', ludo.streak, m.me.streak),
+      stat('die', ludo.played, m.me.games),
+      stat('trophy', ludo.won, m.me.wins),
+      stat('chart', m.me.percent(share([ludo.played, ludo.won])), m.me.share),
+      stat('flame', ludo.streak, m.me.streak),
     ),
     ludo.played > 0 &&
       h(
@@ -259,13 +259,13 @@ export function statisticsScreen(app: Shell): void {
         ...TABLE_KEYS.map((key) => line(m.me.tables[key], ludo.table[key])),
       ),
     snakes.played > 0 && h('label', {}, m.me.snakes),
-    snakes.played > 0 && h('div', { class: 'stats' }, stat('🎲', snakes.played, m.me.games), stat('🏆', snakes.won, m.me.wins)),
+    snakes.played > 0 && h('div', { class: 'stats' }, stat('die', snakes.played, m.me.games), stat('trophy', snakes.won, m.me.wins)),
     h('label', {}, m.me.rivals),
     friends.length
       ? h(
           'div',
           { class: 'tally' },
-          ...friends.flatMap((friend) => [friendRow('🎲', friend, friend.ludo), friendRow('🐍', friend, friend.snakes)]),
+          ...friends.flatMap((friend) => [friendRow('die', friend, friend.ludo), friendRow('snake', friend, friend.snakes)]),
         )
       : h('p', { class: 'fine left' }, m.me.noRivals),
     h('label', {}, m.me.fair),
@@ -327,8 +327,8 @@ export function settingsScreen(app: Shell): void {
     h('label', {}, m.me.sound),
     segmented<string>(
       [
-        ['on', m.me.on, '🔊'],
-        ['off', m.me.off, '🔇'],
+        ['on', m.me.on, 'sound'],
+        ['off', m.me.off, 'mute'],
       ],
       sfx.isMuted() ? 'off' : 'on',
       (value) => {
@@ -340,9 +340,9 @@ export function settingsScreen(app: Shell): void {
     SERVER &&
       segmented<Hearing>(
         [
-          ['everyone', m.voice.hearing.everyone, '🌍'],
-          ['friends', m.voice.hearing.friends, '👥'],
-          ['nobody', m.voice.hearing.nobody, '🔕'],
+          ['everyone', m.voice.hearing.everyone, 'globe'],
+          ['friends', m.voice.hearing.friends, 'friends'],
+          ['nobody', m.voice.hearing.nobody, 'micOff'],
         ],
         voice.hearing,
         (hearing) => {
@@ -382,8 +382,8 @@ export function accountScreen(app: Shell): void {
     SERVER && h('p', { class: 'fine left' }, m.data.moveText),
     SERVER && button(m.data.old, () => app.moveOut()),
     SERVER && button(m.data.fresh, () => app.moveIn()),
-    PRIVACY_URL && h('a', { class: 'btn ghost', target: '_blank', rel: 'noopener', href: PRIVACY_URL }, m.data.privacy),
-    button(m.data.delete, () => app.deleteData(), 'ghost'),
+    PRIVACY_URL && h('a', { class: 'btn ghost', target: '_blank', rel: 'noopener', href: PRIVACY_URL }, icon('lock'), m.data.privacy),
+    button(m.data.delete, () => app.deleteData(), 'ghost', 'trash'),
   ];
   app.sheet(m.data.title, () => app.me(), kids);
 }

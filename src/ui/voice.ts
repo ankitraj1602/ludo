@@ -16,6 +16,7 @@ import { answerStrangers, isMuted, mute, setVoice, unmute, verdict, voiceIsOff, 
 import { canRecord, Recorder, Speaker } from '../voice/sound';
 import { h } from './dom';
 import type { Hud, VoiceHandlers } from './hud';
+import { icon } from './icons';
 import type { Shell } from './shell';
 import { button } from './widgets';
 
@@ -168,7 +169,7 @@ export class VoiceDesk {
   /** The first time ever: one sheet that says what voice notes are, with one button. */
   private introduce(): void {
     this.shell.dialog(
-      h('div', { class: 'voice-pic' }, '🎤'),
+      h('div', { class: 'voice-pic' }, icon('mic')),
       h('h2', {}, m.voice.title),
       h('p', { class: 'tag' }, m.voice.what(VOICE_MS / 1000)),
       h(
@@ -228,7 +229,7 @@ export class VoiceDesk {
       if (listen && held && this.table === table) this.play(held.seat, held);
     };
     this.shell.dialog(
-      h('div', { class: 'voice-pic' }, '🎤'),
+      h('div', { class: 'voice-pic' }, icon('mic')),
       h('h2', {}, m.voice.fromStranger(info.name)),
       button(m.voice.listen, () => answer(true), 'primary', 'sound'),
       button(m.voice.notStrangers, () => answer(false), '', 'micOff'),

@@ -1,5 +1,6 @@
 // Saved groups of friends: a group as a row to tap, and its scoreboard.
 
+import type { Level } from '../../ai/bots';
 import { type Group, gamesOf, removeGroup, standings } from '../../groups';
 import { m } from '../../i18n';
 import { canShare, share } from '../../platform';
@@ -8,7 +9,7 @@ import { sfx } from '../../view/audio';
 import { h } from '../dom';
 import { icon } from '../icons';
 import type { Shell } from '../shell';
-import { button, flash } from '../widgets';
+import { button, flash, medal } from '../widgets';
 
 /** The others in a group, by name: what the group is called on this phone. */
 export function groupName(group: Group): string {
@@ -37,7 +38,14 @@ export function groupCard(app: Shell, group: Group, back: () => void): HTMLEleme
         },
       },
       h('span', { class: 'face' }, icon('friends')),
-      h('span', {}, h('b', {}, groupName(group)), h('i', {}, games ? m.groups.summary(games, leading, leader.wins) : m.groups.noGames)),
+      h(
+        'span',
+        {},
+        h('b', {}, groupName(group)),
+        games
+          ? h('i', { class: 'counts' }, icon('die'), String(games), icon('trophy'), `${leading} ${leader.wins}`)
+          : h('i', {}, m.groups.noGames),
+      ),
       icon('chevron', 'go'),
     ),
     h(
@@ -61,8 +69,13 @@ export function groupScreen(app: Shell, group: Group, back: () => void): void {
   const table = standings(group);
   const games = gamesOf(group);
   // Players level on wins share a medal.
-  const medal = (wins: number) => ['🥇', '🥈', '🥉'][table.filter((s) => s.wins > wins).length] ?? '';
-  const text = [m.groups.shared(m.title, games), ...table.map((s) => `${medal(s.wins) || '▫️'} ${s.name}: ${s.wins}`)].join('\n');
+  const place = (wins: number) => table.filter((s) => s.wins > wins).length;
+  // What goes to friends is a message in whatever they talk to each other with, where pictures are the keyboard's.
+  const text = [
+    m.groups.shared(m.title, games),
+    ...table.map((s) => `${['🥇', '🥈', '🥉'][place(s.wins)] ?? '▫️'} ${s.name}: ${s.wins}`),
+  ].join('\n');
+  const medals: Level[] = ['legend', 'pro', 'easy'];
   const forget = () =>
     app.dialog(
       h('h2', {}, m.groups.forgetTitle),
@@ -82,30 +95,35 @@ export function groupScreen(app: Shell, group: Group, back: () => void): void {
       ),
     );
   app.sheet(
-    `👥 ${groupName(group)}`,
+    groupName(group),
     back,
     [
       h(
         'div',
         { class: 'group' },
-        h('div', { class: 'score-row head' }, h('span', {}), h('span', {}), h('span', {}, '🏆'), h('span', {}, '🎲')),
+        h('div', { class: 'score-row head' }, h('span', {}), h('span', {}), h('span', {}, icon('trophy')), h('span', {}, icon('die'))),
         ...table.map((s) =>
           h(
             'div',
             { class: `score-row ${s.pid === me ? 'me' : ''}` },
-            h('span', {}, games ? medal(s.wins) : ''),
+            h('span', {}, games && place(s.wins) < medals.length ? medal(medals[place(s.wins)]) : ''),
             h('span', { class: 'rname' }, s.pid === me ? m.you(s.name) : s.name),
             h('b', {}, String(s.wins)),
             h('span', {}, String(s.games)),
           ),
         ),
-        h('p', { class: 'fine left' }, m.groups.legend),
+        h('p', { class: 'fine left legend' }, icon('trophy'), m.groups.won, icon('die'), m.groups.played),
       ),
       games > 0 &&
-        button(m.groups.show, () => {
-          if (canShare) void share(m.title, text, null);
-          else void navigator.clipboard?.writeText(text).then(() => flash(m.copied));
-        }),
+        button(
+          m.groups.show,
+          () => {
+            if (canShare) void share(m.title, text, null);
+            else void navigator.clipboard?.writeText(text).then(() => flash(m.copied));
+          },
+          '',
+          'share',
+        ),
       button(m.groups.forget, forget, 'ghost'),
     ],
     button(m.play, () => app.openGroup(group), 'primary big'),

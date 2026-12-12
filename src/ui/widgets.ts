@@ -15,20 +15,20 @@ import { sfx } from '../view/audio';
 import { type Child, h, store } from './dom';
 import { type IconId, icon } from './icons';
 
-/** A choice on a selector: its value, the word for it and, where one helps, a picture. */
-export type Option<T> = [value: T, label: string, icon?: string];
+/** A choice on a selector: its value, the word for it and, where one helps, a drawing, or a few in a row. */
+export type Option<T> = [value: T, label: string, picture?: IconId | IconId[]];
 
 export const numbers = (from: number, to: number): Option<number>[] =>
   Array.from({ length: to - from + 1 }, (_, i): Option<number> => [from + i, String(from + i)]);
 export const PLAYER_COUNTS = numbers(2, MAX_PLAYERS);
 
-const STARS: Record<Level, string> = { easy: '⭐', pro: '⭐⭐', legend: '⭐⭐⭐' };
+const STARS: Record<Level, IconId[]> = { easy: ['star'], pro: ['star', 'star'], legend: ['star', 'star', 'star'] };
 /** The medal for beating a computer player at a level: bronze, silver or gold. One that is not won yet is an outline. */
 export function medal(level: Level, won = true): HTMLElement {
   return h('span', { class: `medal ${level}${won ? ' won' : ''}` }, icon('medal'));
 }
-const MODE_ICONS: Record<ModeId, string> = { classic: '🏠', rush: '⏱️', surge: '⚡' };
-const TRACK_ICONS: Record<TrackId, string> = { climb: '🪜', sprint: '⏱️' };
+const MODE_ICONS: Record<ModeId, IconId> = { classic: 'home', rush: 'clock', surge: 'bolt' };
+const TRACK_ICONS: Record<TrackId, IconId> = { climb: 'ladder', sprint: 'clock' };
 /** The two games, and the game each is opened with when a player switches to it. */
 type GameKind = Family;
 export const FIRST: Record<GameKind, PlayId> = { ludo: 'classic', snakes: 'climb' };
@@ -42,7 +42,7 @@ const gameChoices = (): Option<GameKind>[] => [
   ['snakes', m.games.snakes, GAME_ICONS.snakes],
 ];
 
-const GAME_ICONS: Record<GameKind, string> = { ludo: '🎲', snakes: '🐍' };
+const GAME_ICONS: Record<GameKind, IconId> = { ludo: 'die', snakes: 'snake' };
 /** A game that is waiting, or the kind played last, in a few words: "Ludo · Computer". */
 export function kindLabel(game: Restored | LastGame): string {
   const { family, way } = kindOf(game);
@@ -50,7 +50,7 @@ export function kindLabel(game: Restored | LastGame): string {
 }
 
 /** What a game is called where there is room for a few words only. */
-export const playName = (mode: PlayId): string => (isTrack(mode) ? `🐍 ${m.tracks[mode]}` : m.modes[mode]);
+export const playName = (mode: PlayId): string => (isTrack(mode) ? m.tracks[mode] : m.modes[mode]);
 export const teamLabel = (players: number): string => m.teams(players / 2);
 /** What the player is called: the name they typed, or the word for somebody who typed none. */
 export const myName = (): string => playerName() || m.player;
@@ -81,18 +81,18 @@ export function segmented<T extends string | number>(options: Option<T>[], curre
   return h(
     'div',
     { class: 'seg' },
-    ...options.map(([value, label, icon]) =>
+    ...options.map(([value, label, picture]) =>
       h(
         'button',
         {
-          class: `${value === current ? 'on' : ''} ${icon ? 'pictured' : ''}`,
+          class: `${value === current ? 'on' : ''} ${picture ? 'pictured' : ''}`,
           'aria-pressed': String(value === current),
           onclick: () => {
             sfx.click();
             pick(value);
           },
         },
-        icon && h('span', { class: 'pic' }, icon),
+        picture && h('span', { class: 'pic' }, ...[picture].flat().map((id) => icon(id))),
         label,
       ),
     ),

@@ -625,7 +625,8 @@ body {
   border: 1px solid var(--line);
 }
 .stat .pic {
-  font-size: 20px;
+  display: grid;
+  color: var(--accent);
 }
 .stat b {
   font-size: 22px;
@@ -930,9 +931,18 @@ select.input option {
   color: var(--on-action);
 }
 .seg .pic {
-  font-size: 20px;
-  line-height: 1.1;
-  white-space: nowrap;
+  display: flex;
+  justify-content: center;
+  gap: 1px;
+}
+.seg .pic .ico {
+  width: 22px;
+  height: 22px;
+}
+/* Two or three in a row: the stars of a level. */
+.seg .pic .ico:not(:only-child) {
+  width: 17px;
+  height: 17px;
 }
 .seg button.pictured {
   font-size: 13px;
@@ -1843,8 +1853,36 @@ select.input option {
   display: none;
 }
 .voice-pic {
-  font-size: 52px;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.voice-pic .ico {
+  width: 56px;
+  height: 56px;
+}
+/* A small drawing at the start of a line of words. */
+.tally-row span .ico,
+.blurb .ico,
+.verify .ico,
+.legend .ico {
+  width: 16px;
+  height: 16px;
+  margin: 0 5px -3px 0;
+}
+.legend .ico:not(:first-child) {
+  margin-left: 14px;
+}
+.blurb.host {
+  color: var(--accent);
+}
+.bot-pick i.counts {
+  display: inline-flex;
+  overflow: visible;
+}
+.bot-pick i.counts .ico {
+  width: 14px;
+  height: 14px;
 }
 .btn.small {
   min-height: 34px;

@@ -12,6 +12,7 @@ import { sfx } from '../../view/audio';
 import { SEAT_COLORS } from '../../view/scene';
 import { portrait } from '../art/faces';
 import { type Child, h, store } from '../dom';
+import { icon } from '../icons';
 import { recordOf } from '../records';
 import type { Shell } from '../shell';
 import { button, check, FIRST, levelChoices, medal, modePicker, numbers, PLAYER_COUNTS, segmented, teamLabel } from '../widgets';
@@ -163,7 +164,7 @@ export function setupScreen(app: Shell, kind: 'computer' | 'phone', family: Fami
                 render();
               },
             },
-            h('span', { class: 'face' }, '🔄'),
+            h('span', { class: 'face' }, icon('again')),
             m.setup.others,
           ),
         ),

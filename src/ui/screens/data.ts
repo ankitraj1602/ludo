@@ -12,6 +12,7 @@ import { SERVER } from '../../net/link';
 import { wipe } from '../../storage';
 import { cleanMoveCode, isKey, MOVE_LENGTH } from '../../table/protocol';
 import { h, store } from '../dom';
+import { icon } from '../icons';
 import type { Shell } from '../shell';
 import { button } from '../widgets';
 
@@ -42,7 +43,7 @@ export async function moveOutScreen(app: Shell): Promise<void> {
     h(
       'div',
       { class: 'group' },
-      h('h3', {}, m.data.numberTitle),
+      h('h3', {}, icon('phone'), m.data.numberTitle),
       digits(reply.code),
       h('p', { class: 'fine left' }, m.data.numberText(Math.round(reply.ms / 60_000))),
     ),
@@ -88,7 +89,7 @@ export function moveInScreen(app: Shell): void {
   app.sheet(
     m.data.move,
     () => app.account(),
-    [h('div', { class: 'group' }, h('h3', {}, m.data.enterTitle), h('p', { class: 'fine left' }, m.data.enterText), code)],
+    [h('div', { class: 'group' }, h('h3', {}, icon('phone'), m.data.enterTitle), h('p', { class: 'fine left' }, m.data.enterText), code)],
     button(m.data.take, confirm, 'primary big'),
   );
 }

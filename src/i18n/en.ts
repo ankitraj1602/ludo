@@ -249,7 +249,7 @@ export const en = {
       .join(' '),
   /** The same for a Snakes & Ladders board, given the number of its last square. */
   track: (last: number) => `Ladders take you up. Snakes take you down. Reach ${last} to win.`,
-  teams: (aSide: number) => `🤝 Teams: ${aSide} against ${aSide}`,
+  teams: (aSide: number) => `Teams: ${aSide} against ${aSide}`,
 
   medals: {
     title: 'Medals',
@@ -263,12 +263,12 @@ export const en = {
     settings: 'Settings',
     played: 'Played',
     won: 'Won',
-    computer: '🤖 Against the computer',
-    people: '🎲 Ludo against people',
-    snakes: '🐍 Snakes & Ladders against people',
-    anyone: '🌍 With anyone',
-    withFriends: '👥 With friends',
-    rivals: '🤝 You and your friends',
+    computer: 'Against the computer',
+    people: 'Ludo against people',
+    snakes: 'Snakes & Ladders against people',
+    anyone: 'With anyone',
+    withFriends: 'With friends',
+    rivals: 'You and your friends',
     noRivals: 'Play in a room with a friend. Who won how often is kept here.',
     games: 'Games',
     wins: 'Wins',
@@ -277,7 +277,7 @@ export const en = {
     percent: (n: number) => `${n}%`,
     streak: 'Wins in a row',
     best: 'Best run',
-    tables: { '2': '👤👤 2 players', '3': '3 players', '4': '4 players', '5': '5 players', '6': '6 players', teams: '🤝 Teams' } as Record<
+    tables: { '2': '2 players', '3': '3 players', '4': '4 players', '5': '5 players', '6': '6 players', teams: 'Teams' } as Record<
       '2' | '3' | '4' | '5' | '6' | 'teams',
       string
     >,
@@ -295,14 +295,14 @@ export const en = {
 
   data: {
     title: 'My data',
-    move: '📱 Move to a new phone',
+    move: 'Move to a new phone',
     moveText: 'Take your name, your records and your friends with you.',
     old: 'This is my old phone',
     fresh: 'This is my new phone',
-    numberTitle: '📱 Your number',
+    numberTitle: 'Your number',
     numberText: (minutes: number) =>
       `Type this number into the game on your new phone: Me, then Move to a new phone. It works once, for ${minutes} minutes.`,
-    enterTitle: '📱 Number from your old phone',
+    enterTitle: 'Number from your old phone',
     enterText: 'On your old phone, open Me, then Move to a new phone. Type the number it shows.',
     numberLabel: 'Number from your old phone',
     digits: (n: number) => `The number has ${n} digits`,
@@ -311,22 +311,22 @@ export const en = {
     replaceText: 'The name, records and friends on this phone are replaced by those from your old phone.',
     replace: 'Replace',
     keep: 'Keep',
-    moved: '✔ Moved to this phone',
+    moved: 'Moved to this phone',
     wrong: 'That number is not right, or its time is up.',
     working: 'One moment…',
-    delete: '🗑️ Delete my data',
+    delete: 'Delete my data',
     deleteTitle: 'Delete everything?',
     deleteText:
       'Your name, records, medals and groups of friends are deleted from this phone and from the game server. This cannot be undone.',
     deleteNow: 'Delete',
     deleted: 'Your data is deleted',
-    privacy: '🔒 Privacy',
+    privacy: 'Privacy',
   },
 
   setup: {
     players: 'Players',
-    people: '👥 People',
-    computers: '🤖 Computer players',
+    people: 'People',
+    computers: 'Computer players',
     names: 'Names',
     nameOf: (n: number) => `Name of player ${n}`,
     against: 'You play against',
@@ -380,9 +380,9 @@ export const en = {
     average: 'avg',
     ourScores: 'Our scores',
     verifying: 'Verifying dice…',
-    unverified: '✖ The dice could not be verified against the seed locked before the game.',
-    verifiedSince: (rolls: number) => `✔ Dice verified: the ${rolls} rolls since this phone connected again match the locked seed.`,
-    verifiedAll: (rolls: number) => `✔ Dice verified: all ${rolls} rolls match the seed locked before the first roll.`,
+    unverified: 'The dice could not be verified against the seed locked before the game.',
+    verifiedSince: (rolls: number) => `Dice verified: the ${rolls} rolls since this phone connected again match the locked seed.`,
+    verifiedAll: (rolls: number) => `Dice verified: all ${rolls} rolls match the seed locked before the first roll.`,
   },
 
   voice: {
@@ -464,9 +464,9 @@ export const en = {
     goingBack: 'Going back to your game…',
     gameOver: 'That game is over',
 
-    seekTitle: '🌍 Finding players',
+    seekTitle: 'Finding players',
     looking: 'Looking for players…',
-    emptySeats: '🤖 Computer players take the seats that stay empty.',
+    emptySeats: 'Computer players take the seats that stay empty.',
 
     wentOn: 'The game went on without you',
     wentOnText: 'You were away for too long.',
@@ -490,8 +490,8 @@ export const en = {
   },
 
   room: {
-    ours: '👥 Our room',
-    mine: '🌐 My room',
+    ours: 'Our room',
+    mine: 'My room',
     numbered: (code: string) => `Room ${code}`,
     ourRoom: 'Our room',
     friendsCome: 'Your friends come in from their own phones: Online, then this group. Call them:',
@@ -501,8 +501,7 @@ export const en = {
     invite: (title: string, code: string) => `Play ${title} with me. Room number: ${code}`,
     inRoom: 'In the room',
     starts: 'Starts the game',
-    coming: (name: string) => `⏳ ${name}`,
-    empty: (bot: string) => `Empty: 🤖 ${bot} will play`,
+    empty: (bot: string) => `Empty: ${bot} will play`,
     botLevel: 'Level of the computer players',
     players: 'Players',
     game: 'Game',
@@ -520,11 +519,10 @@ export const en = {
   groups: {
     you: 'You',
     noGames: 'No games yet',
-    /** On a group's row: games played, and who leads with how many wins. */
-    summary: (games: number, leader: string, wins: number) => `🎲 ${games}   🏆 ${leader} ${wins}`,
     scores: 'Scores',
-    legend: '🏆 games won    🎲 games played',
-    show: '📣 Show the scores to friends',
+    won: 'games won',
+    played: 'games played',
+    show: 'Show the scores to friends',
     /** The first line of the scores as they are sent to friends. */
     shared: (title: string, games: number) => `🏆 ${title}: our scores after ${games} ${games === 1 ? 'game' : 'games'}`,
     forget: 'Forget this group',

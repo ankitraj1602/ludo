@@ -616,7 +616,7 @@ export class App implements Shell, Host {
     const setup = { mode: final.mode, seats: final.players.map((p) => p.seat), teams: inTeams(final) };
     const ok = await verifyGame(setup, commit, seed, salt, session.log, final, base).catch(() => false);
     node.classList.add(ok ? 'ok' : 'bad');
-    node.textContent = verdict(ok, !!base, session.log.filter((action) => action.type === 'roll').length);
+    node.replaceChildren(icon(ok ? 'check' : 'cross'), verdict(ok, !!base, session.log.filter((action) => action.type === 'roll').length));
   }
 
   // ------------------------------------------------- what the table tells us
