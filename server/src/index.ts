@@ -12,6 +12,7 @@
 //   /health          says the server is up, for whatever watches it
 //   /report          where the app sends an error it ran into (see src/report.ts)
 //   /privacy         what is kept about a player, for anyone to read (privacy.ts)
+//   /rules           the rules for voice notes, for anyone to read (rules.ts)
 //   /forget, /move   a player's own data: deleting it, taking it to another phone (player.ts)
 //
 // Once a day it is woken without anybody asking, to remove what has been kept
@@ -29,6 +30,7 @@ import { failure, log } from './log';
 import { player, sweep } from './player';
 import { privacyPage } from './privacy';
 import { clientReport, MAX_REPORT } from './report';
+import { rulesPage } from './rules';
 import { type Env, matchmakerFor, PASS_HEADER, type Pass } from './shared';
 
 // The two kinds of Durable Object. A Worker's main file may export these and its handlers, and nothing else.
@@ -82,6 +84,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (where === 'health' && which === undefined) return Response.json({ ok: true, protocol: PROTOCOL });
   if (where === 'report' && which === undefined) return report(request, env);
   if (where === 'privacy' && which === undefined) return privacyPage(env);
+  if (where === 'rules' && which === undefined) return rulesPage(env);
   if ((where === 'record' || where === 'forget' || where === 'move') && extra === undefined) return player(request, env, where, which);
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
     return new Response('This address is for the game.\n', { status: 426 });

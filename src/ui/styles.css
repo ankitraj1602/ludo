@@ -1220,6 +1220,169 @@ select.input option {
 .emote-btn:active {
   transform: scale(1.3);
 }
+/* With the microphone beside them the reactions make a little room. */
+.emotes.voiced {
+  max-width: calc(100vw - 8px);
+}
+.emotes.voiced .emote-btn {
+  flex: 0 1 36px;
+  width: 36px;
+  min-width: 26px;
+  padding: 0;
+}
+/* The microphone: held to talk. Its ring fills while a note is recorded and empties while the button rests. */
+.mic {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  margin: -3px 0 -3px 4px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffc93a, #ff9f0a);
+  font-size: 22px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.12s ease;
+}
+.mic .glyph {
+  position: relative;
+  pointer-events: none;
+}
+.mic .ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(#fff calc(var(--turn, 0) * 1turn), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+}
+@property --turn {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@keyframes ring-fill {
+  from {
+    --turn: 0;
+  }
+  to {
+    --turn: 1;
+  }
+}
+@keyframes ring-empty {
+  from {
+    --turn: 1;
+  }
+  to {
+    --turn: 0;
+  }
+}
+.mic.wait {
+  transform: scale(1.15);
+  filter: saturate(0.6);
+}
+.mic.recording {
+  transform: scale(1.35);
+  background: linear-gradient(180deg, #ff7b7b, #ff3b47);
+  box-shadow: 0 0 0 8px rgba(255, 59, 71, 0.25);
+}
+.mic.recording .ring {
+  animation: ring-fill var(--ms, 5000ms) linear forwards;
+}
+/* Slid away from the button: letting go now sends nothing. */
+.mic.recording.away {
+  background: #4a4f70;
+  box-shadow: none;
+}
+.mic.resting {
+  background: #4a4f70;
+  cursor: default;
+}
+.mic.resting .glyph {
+  opacity: 0.45;
+}
+.mic.resting .ring {
+  animation: ring-empty var(--ms, 15000ms) linear forwards;
+}
+.mic.off {
+  background: #4a4f70;
+}
+.voice-to {
+  min-height: 34px;
+  padding: 0 8px;
+  align-self: center;
+  font-size: 16px;
+}
+/* On a player's panel: a speaker that moves while their voice note plays, and stays to be tapped for it again. */
+.speaker {
+  position: absolute;
+  right: -6px;
+  top: -8px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #14183a;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0.75;
+}
+.panel.speaking {
+  border-color: #fff;
+}
+.panel.speaking .speaker {
+  opacity: 1;
+  animation: speak 0.5s ease-in-out infinite alternate;
+}
+@keyframes speak {
+  to {
+    transform: scale(1.3);
+  }
+}
+/* On the right of the board the picture is at the panel's outer end, so the speaker goes to the inner one. */
+.panel.tr .speaker,
+.panel.mr .speaker,
+.panel.br .speaker {
+  right: auto;
+  left: -6px;
+}
+/* Somebody this phone does not want to hear. */
+.panel.muted .avatar {
+  position: relative;
+}
+.panel.muted .avatar::after {
+  content: "🔇";
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #14183a;
+  font-size: 11px;
+}
+.panel.muted .speaker {
+  display: none;
+}
+.voice-pic {
+  font-size: 52px;
+  text-align: center;
+}
+.btn.small {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  width: auto;
+}
 
 .result {
   text-align: center;

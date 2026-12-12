@@ -24,6 +24,8 @@ export interface SeatInfo {
   owner: 'local' | 'bot' | 'remote';
   /** In a game among friends: who the person is, for the group's scoreboard. */
   pid?: string;
+  /** In a game with strangers: the mark this phone is given for the person, the same whenever the two meet. */
+  tag?: string;
   /** Unset while the person is connected. 'lost': expected back. 'cover': a computer player is playing for them. */
   link?: Exclude<Link, 'ok'>;
 }
@@ -53,6 +55,8 @@ export interface SessionOptions {
   onChange?: () => void;
   /** Online, among friends: the seat of whoever runs the room. */
   host?: number | null;
+  /** Online: whether the player has muted the person in this seat, whose reactions are then not shown. */
+  ignores?: (seat: number) => boolean;
   onOver: (state: AnyState) => void;
 }
 
@@ -194,6 +198,7 @@ export class Session {
       this.state = msg.state;
       this.enqueue({ state: msg.state, events: msg.events }, [], Number(msg.pause) || 0);
     } else if (msg.t === 'emote') {
+      if (this.o.ignores?.(msg.seat)) return;
       // After whatever is still being shown, so a reaction does not come before the move it is about.
       this.chain = this.chain.then(() => {
         if (this.alive) this.hud.emote(msg.seat, String(msg.emoji));

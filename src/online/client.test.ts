@@ -6,7 +6,7 @@ import type { Ended, Who, Wire } from '../net/link';
 import { identify, playerId } from '../player';
 import { emptyStanding, myRecord, wanted } from '../record';
 import { load, save } from '../storage';
-import type { ClientMsg, GroupWire, LobbyInfo, ServerMsg, StartMsg } from '../table/protocol';
+import { type ClientMsg, type GroupWire, type LobbyInfo, packVoice, type ServerMsg, type StartMsg, VOICE_TO } from '../table/protocol';
 import {
   type GameOnShow,
   type Host,
@@ -26,8 +26,11 @@ import {
 /** One connection, as the server's end of it would see it. */
 class FakeWire implements Wire {
   onMessage: (msg: ServerMsg) => void = () => {};
+  onVoice: (frame: ArrayBuffer) => void = () => {};
   onClose: (why: Ended) => void = () => {};
   sent: ClientMsg[] = [];
+  /** The voice notes sent, as their frames. */
+  spoken: Uint8Array[] = [];
   /** Unset while open; then whether it was closed with a goodbye. */
   closed: boolean | null = null;
 
@@ -39,6 +42,10 @@ class FakeWire implements Wire {
 
   send(msg: ClientMsg): void {
     this.sent.push(msg);
+  }
+
+  sendVoice(frame: Uint8Array<ArrayBuffer>): void {
+    this.spoken.push(frame);
   }
 
   close(bye = true): void {
@@ -124,6 +131,12 @@ class FakeHost implements Host {
   }
   counted(): void {
     this.shown.push('counted');
+  }
+  heard(seat: number, codec: number, sound: Uint8Array): void {
+    this.shown.push(`heard:${seat}:${codec}:${[...sound].join('.')}`);
+  }
+  voiceOff(until: number): void {
+    this.shown.push(`voiceOff:${until}`);
   }
   stalled(): void {
     this.shown.push('stalled');
@@ -376,6 +389,33 @@ describe('a game with anyone', () => {
     server.last.say({ t: 'alone' });
     expect(host.take()).toEqual(['alone:duel']);
     expect(net.active).toBe(false);
+  });
+
+  it("hands on the voice notes of the game on show, and sends the player's own", async () => {
+    void net.anyone('duel');
+    await settle();
+    const wire = server.last;
+    const note = (seat: number) => packVoice(new Uint8Array([4, 5, 6]), seat, 1).buffer;
+    wire.say({ t: 'lobby', lobby: open() });
+    // In the waiting room there is no game for a voice note to belong to, and none to send one in.
+    wire.onVoice(note(2));
+    net.speak(packVoice(new Uint8Array([1]), VOICE_TO.all, 0));
+    expect(wire.spoken).toEqual([]);
+    wire.say(start({ drop: true, board: 'duel' }));
+    host.take();
+    wire.onVoice(note(2));
+    // Something that is not a voice note is not handed on as one.
+    wire.onVoice(new Uint8Array([9, 9, 9, 9]).buffer);
+    expect(host.take()).toEqual(['heard:2:1:4.5.6']);
+    net.speak(packVoice(new Uint8Array([1, 2]), VOICE_TO.team, 0));
+    expect(wire.spoken.map((frame) => [...frame])).toEqual([[1, 1, 0, 1, 2]]);
+    // The server's word that the player's voice notes are switched off goes to the screens.
+    wire.say({ t: 'voice', off: 1_900_000_000_000 });
+    expect(host.take()).toEqual(['voiceOff:1900000000000']);
+    // When the game is over, so are the voice notes.
+    host.games[0].over = true;
+    wire.onVoice(note(2));
+    expect(host.take()).toEqual([]);
   });
 
   it('knows its copy of the record is behind once a game against people is on, and takes the count the server sends', async () => {

@@ -137,6 +137,17 @@ npm run matchsim -- --min 6000 --max 20000 --patience 3  # try other waits (mill
 - **The dice stay checkable.** A phone that was away for part of a game checks the rolls from the point where it came back (`verifyGame` with a `Base`).
 - **The server is restarted** (a new version is deployed). Connections drop and the phones connect again. A game carries on from its last save, so up to a minute of it may be replayed. A room that was still waiting to start is forgotten, and its people have to make it again.
 
+### Voice notes
+
+In a game with somebody on another phone, a player can hold the microphone button and talk for up to five seconds. Letting go sends it; sliding the thumb away first cancels it. The others hear it at once, one note after another if two people talk at the same time, and can tap the speaker on the sender's panel to hear the latest one again. In a game in teams a switch beside the button sends the note to the player's own side only.
+
+- **The server passes a voice note on and keeps nothing.** A note is one binary message on the connection the game already has (`packVoice` in `src/table/protocol.ts`): Opus at 16 kbit/s, about 10 kB for the full five seconds, 48 kB at the very most. The table decides who it goes to (`voice` in `src/table/table.ts`): only in a game that is on, only from a person who is still in it, one note in 15 seconds from each seat. It is never written anywhere, so voice costs no storage and no database rows: to the bill a note is one more message, about a cent for a million games.
+- **The microphone is open only while the button is held** (`src/voice/sound.ts`). It is asked for at the press and let go at the release, so the phone's own "microphone in use" sign shows the truth. Before the first note ever, a sheet says what voice notes are and links to the rules (`/rules`, `server/src/rules.ts`); only then does the phone ask its own question.
+- **Whether a note is played is the listener's business** (`src/voice/settings.ts`), decided on their phone and told to nobody. Friends are heard from the start. The first note from a stranger waits while the player is asked once: **Listen** or **Not from strangers**. Under Me the choice is Everyone, Friends only or Nobody, and the sound button in a game has a middle setting: sound on, no voice notes in this game.
+- **Mute** (tap a player's picture) stops their voice notes and their reactions, in this game and in any later one, and they are not told. A friend is known by their player id. A stranger is known by a mark the server gives this phone for them (`tag` in `PublicSeat`): a hash of the two player ids, the same whenever the two meet, different on every phone, so it says nothing to anybody else. Muted players are listed under Me.
+- **Report** is for strangers (`server/src/voice.ts`). The server keeps who was reported, by whom and when, and no sound. Three different players within seven days switch the reported player's voice notes off for three days; they can go on playing, and their button shows it. Each player counts once, and only somebody who was sent a note in that game can report it. Among friends there is no report: whoever runs the room decides who is in it.
+- **What it cannot do.** There is no account, so a player whose voice was switched off can become somebody new by clearing the app's data; and nobody listens to what was reported, so three people acting together can switch a voice off for three days. Both are the price of keeping no recordings and no identities. The limits are numbers at the top of `server/src/voice.ts`.
+
 ### Keeping it standing
 
 - **What one address may ask for** (`server/src/guard.ts`). Cloudflare's rate limiter counts every connection against the address it comes from: making a room is dear, and coming back to a game is cheap, so that a poor connection never locks its own player out. An address over its allowance is told to wait a minute. This limiter is a brake, not a wall: measured on the deployed server, it lets several times its number through in a burst before it starts refusing. That keeps the bill and the load in hand, which is its job. Many phones share an address on mobile networks, so the allowances (`ratelimits` in `server/wrangler.jsonc`) are far above what one person does; they are numbers to watch.
@@ -196,12 +207,12 @@ There is no login. The first time the app runs it makes a random secret key and 
 
 ### A player's own data
 
-What is kept about a player is little: on the phone, their name, records, medals and groups, and a game they have not finished; on the server, a row of counts for each of the two games against the player's id, a row for each friend they have played with (the two ids, the two names, the counts), and the scoreboards of their groups with the names of the members. No address, no contacts, no location, nothing that says who they are.
+What is kept about a player is little: on the phone, their name, records, medals and groups, and a game they have not finished; on the server, a row of counts for each of the two games against the player's id, a row for each friend they have played with (the two ids, the two names, the counts), the scoreboards of their groups with the names of the members, and, if a voice note of theirs was reported, who reported it and when. Voice notes themselves are kept nowhere. No address, no contacts, no location, nothing that says who they are.
 
 - **A new phone.** Android's own backup carries the app's data to a new phone signed in to the same Google account (`android:allowBackup`). For everybody else there is Me, then "This is my old phone": the server keeps the player's key, records and groups for ten minutes under an eight-digit number (`/move`, `server/src/player.ts`), and the new phone fetches them once with that number ("This is my new phone"). Wrong numbers are counted like wrong room numbers. A player who has lost the phone and has neither is somebody new: the only cure for that is an account, which the game does not have.
-- **Delete my data** (Me). The phone asks the server to delete everything under the player's id (`/forget`), then clears itself. The server deletes their record and every row that pairs them with a friend, takes the player out of each of their groups (a group left with one member is deleted), and remembers the id for two days so that a game still running does not write the player back.
+- **Delete my data** (Me). The phone asks the server to delete everything under the player's id (`/forget`), then clears itself. The server deletes their record and every row that pairs them with a friend, the reports about them and by them, takes the player out of each of their groups (a group left with one member is deleted), and remembers the id for two days so that a game still running does not write the player back.
 - **Nothing is kept for ever.** Records nobody has added to for two years are deleted by a daily job, and a group nobody has played in for two years deletes itself.
-- **The privacy policy** is served by the game server at `/privacy` (`server/src/privacy.ts`) and linked from the Me tab. It says the above in plain words. It has to be reviewed before a release, and changed when advertising is added.
+- **The privacy policy** is served by the game server at `/privacy` (`server/src/privacy.ts`) and linked from the Me tab. It says the above in plain words. It has to be reviewed before a release, and changed when advertising is added. The rules for voice notes are beside it at `/rules` (`server/src/rules.ts`).
 
 ## Languages
 
@@ -238,6 +249,8 @@ npm run android:open    # open the project in Android Studio, then Run or Build 
 
 Before the first Play Store upload, set the final `appId` in `capacitor.config.json` (it cannot be changed after publishing).
 
+The app asks for one permission that a player sees: the microphone (`RECORD_AUDIO` in `android/app/src/main/AndroidManifest.xml`), the first time they record a voice note. The store's data safety form has to say so: audio is sent to other players and not kept. Recording has been tried in a desktop browser only; it has to be tried on a real phone before a release.
+
 ## iOS (later)
 
 On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap open ios`. No game code changes are needed.
@@ -262,6 +275,7 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/fair.ts` | Dice commitment and replay verification. |
 | `src/session.ts` | Shows and drives one game on the phone, whether the phone runs it or the server does. |
 | `src/kept.ts` | The game on this phone that was not finished, written down so that it can be continued, and the kind of game played last. |
+| `src/voice/` | Voice notes on the phone: recording and playing them (`sound.ts`), and whose are played and who is muted (`settings.ts`). `src/ui/voice.ts` is the microphone button and what goes with it in a game. |
 | `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is the panels around the board. |
 | `src/platform.ts` | The few native-app differences (share sheet, back button, invite links). |
 

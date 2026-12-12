@@ -70,5 +70,7 @@ export function unpack(data: unknown): boolean {
   // Nor is a game they had not finished on this phone, or the kind of game they played last.
   store.remove('game');
   store.remove('last');
+  // Who they had muted is theirs too: the marks a phone knows strangers by are given to one player and mean nothing to another.
+  store.remove('voice');
   return true;
 }

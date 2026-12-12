@@ -25,6 +25,27 @@ const EMOTE_BAR = 58;
 /** From this width up the top bar's buttons fit between the two top panels instead of above them. */
 const WIDE = 560;
 
+/** What the microphone button shows: ready, waiting for the microphone, recording, resting after a note, or switched off for this player. */
+export type MicState = 'idle' | 'wait' | 'recording' | 'resting' | 'off';
+
+/** Voice notes, in a game that has them. */
+export interface VoiceHandlers {
+  /** This phone can record. Without that there is no button, and voice notes are only heard. */
+  canSpeak: boolean;
+  /** A game in teams: the button has a switch beside it for who the note is for. */
+  teams: boolean;
+  /** The button was pressed, and released. `cancel`: the thumb slid away first. `team`: for the player's own side only. */
+  onHold: (team: boolean) => void;
+  onRelease: (cancel: boolean, team: boolean) => void;
+  /** The speaker on a player's panel was tapped. */
+  onReplay: (seat: number) => void;
+  /** The sound control went to or from its middle state: sound on, but no voice notes in this game. */
+  onQuiet: (quiet: boolean) => void;
+}
+
+/** How far the thumb slides from the microphone button, in CSS pixels, before letting go cancels the note. */
+const SLIDE_AWAY = 70;
+
 export interface HudHandlers {
   onLeave: () => void;
   onEmote?: (emoji: string) => void;
@@ -33,6 +54,7 @@ export interface HudHandlers {
   /** The player tapped another person's picture. */
   onPerson?: (seat: number) => void;
   onSpeed: (fast: boolean) => void;
+  voice?: VoiceHandlers;
 }
 
 interface Panel {
@@ -70,6 +92,9 @@ export class Hud {
   private hasEmotes = false;
   private handlers: HudHandlers | null = null;
   private viewSeat = 0;
+  private mic: HTMLElement | null = null;
+  /** Takes the microphone button away, letting go of a note that is being recorded. */
+  private dropMic: () => void = () => {};
 
   constructor(private root: HTMLElement) {}
 
@@ -119,17 +144,26 @@ export class Hud {
       },
       '1×',
     );
+    // Sound on, and off. A game with voice notes has a state between the two: sound on, but no voice notes in this game.
+    const voice = handlers.voice;
+    const levels = voice ? ['🔊', '🔕', '🔇'] : ['🔊', '🔇'];
+    let level = sfx.isMuted() ? levels.length - 1 : 0;
     const soundBtn = h(
       'button',
       {
         class: 'chip',
         title: m.hud.sound,
         onclick: () => {
-          sfx.setMuted(!sfx.isMuted());
-          soundBtn.textContent = sfx.isMuted() ? '🔇' : '🔊';
+          level = (level + 1) % levels.length;
+          const off = level === levels.length - 1;
+          sfx.setMuted(off);
+          soundBtn.textContent = levels[level];
+          if (!voice) return;
+          voice.onQuiet(level > 0);
+          this.toast(off ? m.voice.soundOff : level ? m.voice.soundOnly : m.voice.soundOn);
         },
       },
-      sfx.isMuted() ? '🔇' : '🔊',
+      levels[level],
     );
     nodes.push(
       h(
@@ -142,9 +176,17 @@ export class Hud {
       ),
     );
 
+    this.mic = null;
+    this.dropMic = () => {};
     if (handlers.onEmote) {
+      const speak = voice?.canSpeak ? this.micButton(voice) : [];
       nodes.push(
-        h('div', { class: 'emotes' }, ...EMOTES.map((e) => h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e))),
+        h(
+          'div',
+          { class: speak.length ? 'emotes voiced' : 'emotes' },
+          ...EMOTES.map((e) => h('button', { class: 'emote-btn', onclick: () => handlers.onEmote!(e) }, e)),
+          ...speak,
+        ),
       );
     }
     clearTimeout(this.peekTimer);
@@ -154,6 +196,96 @@ export class Hud {
     this.root.classList.toggle('six', arms === 6);
     this.update(state);
     for (const info of seats) if (info.link) this.setLink(info.seat, info.link);
+  }
+
+  /**
+   * The microphone button: held to record, let go to send, slid away to
+   * cancel. A ring round it fills while a note is recorded and empties while
+   * the button rests afterwards. In a game in teams a switch beside it says
+   * who the note is for.
+   */
+  private micButton(voice: VoiceHandlers): HTMLElement[] {
+    let team = false;
+    let from: { x: number; y: number } | null = null;
+    let away = false;
+    const ring = h('span', { class: 'ring' });
+    const mic = h('button', { class: 'mic', title: m.voice.hold, 'aria-label': m.voice.title }, ring, h('span', { class: 'glyph' }, '🎤'));
+    const let_go = (cancel: boolean) => {
+      if (!from) return;
+      from = null;
+      mic.classList.remove('away');
+      voice.onRelease(cancel, team);
+    };
+    mic.addEventListener('pointerdown', (e) => {
+      if (mic.classList.contains('resting')) return;
+      e.preventDefault();
+      try {
+        // So that the release is heard of wherever the thumb has wandered to.
+        mic.setPointerCapture(e.pointerId);
+      } catch {
+        /* a press that cannot be followed is still a press */
+      }
+      from = { x: e.clientX, y: e.clientY };
+      away = false;
+      voice.onHold(team);
+    });
+    mic.addEventListener('pointermove', (e) => {
+      if (!from) return;
+      away = Math.hypot(e.clientX - from.x, e.clientY - from.y) > SLIDE_AWAY;
+      mic.classList.toggle('away', away);
+    });
+    mic.addEventListener('pointerup', () => let_go(away));
+    mic.addEventListener('pointercancel', () => let_go(true));
+    // A long press must not bring up the phone's own menu over the game.
+    mic.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.mic = mic;
+    this.dropMic = () => {
+      let_go(true);
+      this.mic = null;
+      mic.parentElement?.classList.remove('voiced');
+      const who = mic.previousElementSibling;
+      if (who?.classList.contains('voice-to')) who.remove();
+      mic.remove();
+    };
+    if (!voice.teams) return [mic];
+    const who = h(
+      'button',
+      {
+        class: 'chip voice-to',
+        title: m.voice.toAll,
+        onclick: () => {
+          team = !team;
+          who.textContent = team ? '🤝' : '👥';
+          who.title = team ? m.voice.toTeam : m.voice.toAll;
+          this.toast(team ? m.voice.toTeam : m.voice.toAll);
+        },
+      },
+      '👥',
+    );
+    return [who, mic];
+  }
+
+  /** What the microphone button shows. With 'recording' and 'resting', `ms` is how long the ring takes to go round. */
+  micState(state: MicState, ms = 0): void {
+    const mic = this.mic;
+    if (!mic) return;
+    mic.className = `mic ${state}`;
+    mic.style.setProperty('--ms', `${ms}ms`);
+    mic.querySelector('.glyph')!.textContent = state === 'off' ? '🚫' : '🎤';
+  }
+
+  /** A player's voice note is playing, or has stopped. Their panel shows a speaker, which stays to be tapped for the note again. */
+  speaking(seat: number, on: boolean): void {
+    const panel = this.panels.get(seat);
+    if (!panel) return;
+    panel.root.classList.toggle('speaking', on);
+    if (panel.root.querySelector('.speaker')) return;
+    panel.root.append(h('button', { class: 'speaker', title: m.voice.again, onclick: () => this.handlers?.voice?.onReplay(seat) }, '🔊'));
+  }
+
+  /** Mark a player this phone does not want to hear. */
+  setMuted(seat: number, muted: boolean): void {
+    this.panels.get(seat)?.root.classList.toggle('muted', muted);
   }
 
   /** A message across the top of the game for as long as something is being sorted out. Null takes it away. */
@@ -257,6 +389,8 @@ export class Hud {
     panel.chance.textContent = '';
     this.setHint(panel, '');
     panel.root.append(h('span', { class: 'left-stamp' }, m.hud.leftStamp));
+    // Whoever is out of the game has no more to say in it.
+    if (seat === this.viewSeat) this.dropMic();
   }
 
   /** A seat has changed hands: a computer player has taken over from a person. The panel is drawn for who has it now. */

@@ -49,8 +49,10 @@ import {
   type ServerMsg,
   type Settings,
   type StartMsg,
+  TAG_LENGTH,
   type TableKey,
   tableKey,
+  tagText,
   VOICE_MOST,
   VOICE_REST_MS,
   VOICE_TO,
@@ -734,8 +736,10 @@ export class Table {
         kind: x.kind,
         ...(x.kind === 'bot' ? { bot: x.bot, level: x.level } : {}),
         ...(x.link ? { link: x.link } : {}),
-        // Strangers are told a name and nothing else about each other.
+        // Strangers are told a name and nothing else about each other, but for a mark that means something
+        // to the phone it is sent to and to nobody else.
         ...(!open && x.pid ? { pid: x.pid } : {}),
+        ...(open && x.pid && seat.pid && x !== seat ? { tag: this.deps.hash(tagText(seat.pid, x.pid)).slice(0, TAG_LENGTH) } : {}),
       }),
     );
     return {

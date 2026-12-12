@@ -12,6 +12,7 @@ import { myRecord, setRecord, share, wanted } from '../../record';
 import { tallyOf } from '../../stats';
 import { type Cell, type FriendRecord, TABLE_KEYS, type Versus } from '../../table/protocol';
 import { sfx } from '../../view/audio';
+import { type Hearing, setVoice, unmute, voiceSettings } from '../../voice/settings';
 import { type Child, h } from '../dom';
 import { beatenAt } from '../records';
 import type { Shell } from '../shell';
@@ -111,6 +112,7 @@ export function meScreen(app: Shell): void {
   }
   const saved = groups();
   const again = () => app.me();
+  const voice = voiceSettings();
 
   // Moving to another phone needs the game server. Deleting does not: without one there is only this phone to clear.
   const data: Child[] = [
@@ -193,6 +195,42 @@ export function meScreen(app: Shell): void {
           app.me();
         },
       ),
+      SERVER && h('label', {}, m.voice.title),
+      SERVER &&
+        segmented<Hearing>(
+          [
+            ['everyone', m.voice.hearing.everyone, '🌍'],
+            ['friends', m.voice.hearing.friends, '👥'],
+            ['nobody', m.voice.hearing.nobody, '🔕'],
+          ],
+          voice.hearing,
+          (hearing) => {
+            // Chosen here, the question a stranger's first voice note brings has been answered.
+            setVoice({ hearing, asked: true });
+            app.me();
+          },
+        ),
+      voice.muted.length > 0 && h('label', {}, m.voice.mutedTitle),
+      voice.muted.length > 0 &&
+        h(
+          'div',
+          { class: 'tally' },
+          ...voice.muted.map((who) =>
+            h(
+              'div',
+              { class: 'tally-row' },
+              h('span', {}, `🔇 ${who.name}`),
+              button(
+                m.voice.unmute,
+                () => {
+                  unmute(who.id);
+                  app.me();
+                },
+                'ghost small',
+              ),
+            ),
+          ),
+        ),
       h('label', {}, m.me.fair),
       h('p', { class: 'fine left' }, m.me.fairText),
       ...data,

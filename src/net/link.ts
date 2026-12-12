@@ -34,8 +34,12 @@ export interface Who {
 /** A connection to a table, as the rest of the app uses one. */
 export interface Wire {
   onMessage: (msg: ServerMsg) => void;
+  /** A voice note arrived: the one kind of frame that is not text. */
+  onVoice: (frame: ArrayBuffer) => void;
   onClose: (why: Ended) => void;
   send(msg: ClientMsg): void;
+  /** Send a voice note, as `packVoice` made it. */
+  sendVoice(frame: Uint8Array<ArrayBuffer>): void;
   /** Hang up. With `bye` the table is told the player is leaving on purpose. */
   close(bye?: boolean): void;
 }
@@ -45,14 +49,17 @@ export const HTTP_SERVER: string | null = SERVER ? SERVER.replace(/^ws/, 'http')
 
 export class Link implements Wire {
   onMessage: (msg: ServerMsg) => void = () => {};
+  onVoice: (frame: ArrayBuffer) => void = () => {};
   onClose: (why: Ended) => void = () => {};
   private heard = Date.now();
   private beat = 0;
   private over = false;
 
   private constructor(private ws: WebSocket) {
+    ws.binaryType = 'arraybuffer';
     ws.onmessage = (e) => {
       this.heard = Date.now();
+      if (e.data instanceof ArrayBuffer) return void (this.over || this.onVoice(e.data));
       if (e.data === PONG || typeof e.data !== 'string') return;
       let msg: ServerMsg;
       try {
@@ -99,6 +106,10 @@ export class Link implements Wire {
 
   send(msg: ClientMsg): void {
     if (!this.over && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  sendVoice(frame: Uint8Array<ArrayBuffer>): void {
+    if (!this.over && this.ws.readyState === WebSocket.OPEN) this.ws.send(frame);
   }
 
   /**

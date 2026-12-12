@@ -5,6 +5,7 @@
 //   npm run loadtest               (in another)
 //   npm run loadtest -- --duels 300 --rooms 100 --rate 40
 //   npm run loadtest -- wss://your-server --duels 10 --rooms 4 --rate 1
+//   npm run loadtest -- --voice 1  (every phone also sends a voice note as its game starts)
 //
 // A duel is two phones sent to the same table by matchmaking, playing a quick
 // game of Ludo to its end. A room is two friends: one makes it, the other
@@ -25,7 +26,17 @@ import { randomBytes } from 'node:crypto';
 import type { Action } from '../src/engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../src/engine/play';
 import { verifyGame } from '../src/fair';
-import { type ClientMsg, PONG, PROTOCOL, type ServerMsg, type Settings, type StartMsg } from '../src/table/protocol';
+import {
+  type ClientMsg,
+  PONG,
+  PROTOCOL,
+  packVoice,
+  type ServerMsg,
+  type Settings,
+  type StartMsg,
+  unpackVoice,
+  VOICE_TO,
+} from '../src/table/protocol';
 
 const args = process.argv.slice(2);
 const flag = (name: string, fallback: number): number => {
@@ -42,6 +53,10 @@ const RATE = flag('rate', LOCAL ? 40 : 1);
 const PACE_MS = flag('pace', LOCAL ? 0 : 150);
 /** A phone that has not finished its game after this long has failed. */
 const GIVE_UP_MS = flag('timeout', 300) * 1000;
+/** 1: every phone sends a voice note as its game starts. The games here are over before a phone may send a second. */
+const VOICE = flag('voice', 0) > 0;
+/** Five seconds of speech as the app records it. */
+const VOICE_BYTES = 10_000;
 /** One phone in this many replays its whole game from the seed, as the app does, to check the dice. */
 const VERIFY_EVERY = 5;
 
@@ -63,6 +78,9 @@ class Phone {
   received = 0;
   bytes = 0;
   connections = 0;
+  /** Voice notes sent, and the ones that arrived from the other phone whole. */
+  spoke = 0;
+  heard = 0;
   diceChecked: boolean | null = null;
   lobbyCode = '';
 
@@ -102,6 +120,7 @@ class Phone {
     const began = performance.now();
     this.connections++;
     const ws = new WebSocket(`${SERVER}/${path}`);
+    ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => {
       this.connectMs.push(performance.now() - began);
@@ -116,7 +135,13 @@ class Phone {
     };
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
-      const data = String(e.data);
+      if (typeof e.data !== 'string') {
+        // The only thing that is not text is a voice note.
+        const note = unpackVoice(e.data as ArrayBuffer);
+        if (note?.sound.byteLength === VOICE_BYTES) this.heard++;
+        return;
+      }
+      const data = e.data;
       if (data === PONG) return;
       this.received++;
       this.bytes += data.length;
@@ -128,6 +153,14 @@ class Phone {
     if (this.ws.readyState !== WebSocket.OPEN) return;
     this.sent++;
     this.ws.send(JSON.stringify(msg));
+  }
+
+  /** Send a voice note to the table. To the server it is one more message. */
+  private speak(): void {
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    this.sent++;
+    this.spoke++;
+    this.ws.send(packVoice(new Uint8Array(VOICE_BYTES), VOICE_TO.all, 0));
   }
 
   private async take(msg: ServerMsg, path: string): Promise<void> {
@@ -144,6 +177,7 @@ class Phone {
         this.start = msg;
         this.state = msg.state;
         this.log = [];
+        if (VOICE && !msg.resumed && !this.spoke) this.speak();
         return this.move();
       case 'update':
         if (this.actedAt) {
@@ -366,7 +400,12 @@ async function main(): Promise<void> {
   );
   console.log(`  Rooms   ${count(roomPhones, 'played') / 2} played to the end, ${count(roomPhones, 'failed')} phones failed`);
   console.log(`  Dice    ${checked.filter((p) => p.diceChecked).length} of ${checked.length} games replayed from their seed check out`);
-  console.log(`  Moves   ${moves.length.toLocaleString('en')} in all, ${Math.round(moves.length / seconds)} a second on average\n`);
+  console.log(`  Moves   ${moves.length.toLocaleString('en')} in all, ${Math.round(moves.length / seconds)} a second on average`);
+  // Every game here has two phones, so a voice note that was sent has one phone to arrive at.
+  const spoken = all.reduce((sum, p) => sum + p.spoke, 0);
+  const heard = all.reduce((sum, p) => sum + p.heard, 0);
+  if (VOICE) console.log(`  Voice   ${spoken} voice notes of ${VOICE_BYTES / 1000} kB sent, ${heard} arrived at the other phone`);
+  console.log('');
   line(
     'Connecting',
     all.flatMap((p) => p.connectMs),
@@ -391,8 +430,12 @@ async function main(): Promise<void> {
     console.log(`\n${failed.length} phones failed:`);
     for (const [why, n] of reasons) console.log(`  ${n} × ${why}`);
   }
-  const bad = failed.length > 0 || checked.some((p) => !p.diceChecked);
-  console.log(bad ? '\nNot clean: see above.' : '\nClean: every phone finished its game, and every game checked was fair.');
+  const bad = failed.length > 0 || checked.some((p) => !p.diceChecked) || heard !== spoken;
+  console.log(
+    bad
+      ? '\nNot clean: see above.'
+      : `\nClean: every phone finished its game, and every game checked was fair${VOICE ? ', and every voice note arrived' : ''}.`,
+  );
   process.exit(bad ? 1 : 0);
 }
 

@@ -654,6 +654,8 @@ async function main(): Promise<void> {
 
     const policy = await ask('privacy');
     check('the privacy policy is there to read', policy.status === 200 && policy.text.includes('Delete my data'));
+    const rules = await ask('rules');
+    check('the rules for voice notes are there to read', rules.status === 200 && rules.text.includes('What a report does'));
   });
 
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');

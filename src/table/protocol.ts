@@ -213,7 +213,17 @@ export interface PublicSeat {
   link?: Link;
   /** In a game among friends: who the person is, for the group's scoreboard. */
   pid?: string;
+  /**
+   * In a game with strangers: a mark for this person that is given to the phone this is sent to, and to no
+   * other. It is the same whenever the two meet, so a phone can keep somebody muted from one game to the next,
+   * and it says nothing to anybody else: every phone is given a different mark for the same person.
+   */
+  tag?: string;
 }
+
+/** What a stranger's mark is a hash of: who it is given to, and who it stands for. */
+export const tagText = (viewer: string, pid: string): string => `ludo-nova:tag:${viewer}:${pid}`;
+export const TAG_LENGTH = 24;
 
 export interface LobbyInfo {
   kind: Kind;

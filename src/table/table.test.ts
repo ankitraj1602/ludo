@@ -1117,6 +1117,32 @@ describe('voice notes', () => {
     expect(speak(room, 'a')).toEqual({ seat: 0, to: ['b'] });
   });
 
+  it('give each phone a mark of its own for a stranger, the same whenever the two meet', () => {
+    const marks = () => {
+      const room = strangers('table');
+      for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
+      return Object.fromEntries(['a', 'b', 'c', 'd'].map((conn) => [conn, room.views.get(conn)!.start]));
+    };
+    const first = marks();
+    const tagOf = (start: StartMsg, seat: number) => start.seats.find((s) => s.seat === seat)?.tag;
+    // Everybody else has a mark, oneself has none, and nobody's player number is told.
+    expect(first.a.seats.filter((s) => s.tag).length).toBe(3);
+    expect(tagOf(first.a, first.a.you)).toBeUndefined();
+    expect(first.a.seats.some((s) => s.pid)).toBe(false);
+    expect(tagOf(first.a, first.b.you)).toMatch(/^[a-f0-9]{24}$/);
+    // What a is given for b is not what c is given for b, nor what b is given for a.
+    expect(tagOf(first.a, first.b.you)).not.toBe(tagOf(first.c, first.b.you));
+    expect(tagOf(first.a, first.b.you)).not.toBe(tagOf(first.b, first.a.you));
+    // At another table, another day, it is the same mark.
+    const second = marks();
+    expect(tagOf(second.a, second.b.you)).toBe(tagOf(first.a, first.b.you));
+
+    // Friends know each other by their player numbers, and need no mark.
+    const friends = teams().views.get('a')!.start;
+    expect(friends.seats.some((s) => s.tag)).toBe(false);
+    expect(friends.seats.filter((s) => s.pid).length).toBe(4);
+  });
+
   it('can be reported by a stranger who was sent one, once', () => {
     const room = strangers('table');
     for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);

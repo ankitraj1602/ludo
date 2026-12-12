@@ -27,7 +27,7 @@ import type { Ended, Who, Wire } from '../net/link';
 import { noteCounted, noteGameOn } from '../record';
 import type { SeatInfo } from '../session';
 import { load, save } from '../storage';
-import { type ClientMsg, cleanName, type LobbyInfo, ROOM_BOTS, type ServerMsg, type StartMsg } from '../table/protocol';
+import { type ClientMsg, cleanName, type LobbyInfo, ROOM_BOTS, type ServerMsg, type StartMsg, unpackVoice } from '../table/protocol';
 
 /** How the player came to be online, which decides what an answer from the server means. */
 export type Mode = { kind: 'anyone'; format: FormatId; tries: number } | { kind: 'room' } | { kind: 'group'; id: string };
@@ -85,6 +85,10 @@ export interface Host {
   revealed(): void;
   /** The server has counted the game: the player's record is up to date (see record.ts). */
   counted(): void;
+  /** A voice note arrived from this seat, in the game on show. */
+  heard(seat: number, codec: number, sound: Uint8Array): void;
+  /** The server says the player's own voice notes are switched off until then (milliseconds since 1970). */
+  voiceOff(until: number): void;
   /** Nobody else came to a game with anyone: it is played against computer players, on this phone. */
   alone(format: FormatId): void;
   failed(problem: Problem): void;
@@ -160,6 +164,7 @@ export function seatsOf(msg: StartMsg): SeatInfo[] {
       owner: s.seat === msg.you ? 'local' : bot ? 'bot' : 'remote',
       ...(s.link === 'lost' || s.link === 'cover' ? { link: s.link } : {}),
       ...(isId(s.pid) ? { pid: s.pid } : {}),
+      ...(isId(s.tag) ? { tag: s.tag } : {}),
     };
   });
 }
@@ -258,6 +263,11 @@ export class Online {
     this.link?.send(msg);
   }
 
+  /** Send a voice note to the table. */
+  speak(frame: Uint8Array<ArrayBuffer>): void {
+    if (this.game) this.link?.sendVoice(frame);
+  }
+
   /** The waiting room this phone is in, as the server last described it. */
   get lobby(): LobbyInfo | null {
     return this.lobbyInfo;
@@ -302,6 +312,11 @@ export class Online {
   private attach(link: Wire): void {
     this.link = link;
     link.onMessage = (msg) => this.fromServer(link, msg);
+    link.onVoice = (frame) => {
+      const note = this.link === link && this.game && !this.game.over ? unpackVoice(frame) : null;
+      // A copy: what arrived belongs to the connection, and the note may be played again much later.
+      if (note) this.host.heard(note.who, note.codec, note.sound.slice());
+    };
     link.onClose = (why) => this.linkClosed(link, why);
   }
 
@@ -387,6 +402,8 @@ export class Online {
         // Too much was asked of the server from this address. Trying again at once would only make it worse.
         if (this.game || this.resuming) return this.cut('lost');
         return this.fail('busy');
+      case 'voice':
+        return this.host.voiceOff(Number(msg.off) || 0);
       case 'due':
         // In a waiting room for a game with anyone, what is due is the start of the game.
         if (!this.game) return this.startDue(Number(msg.due) || 0);

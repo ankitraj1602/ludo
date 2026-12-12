@@ -47,6 +47,7 @@ import { onlineScreen, roomScreen, seekingScreen } from './screens/online';
 import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
+import { VoiceDesk } from './voice';
 import { button, flash, kindLabel, myName } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
@@ -61,6 +62,8 @@ const TABS: [Tab, string][] = [
 
 export class App implements Shell, Host {
   private hud: Hud;
+  /** Voice notes in the game on show. */
+  private voice: VoiceDesk;
   private session: Session | null = null;
   /** The table on the game server this phone is at, if it is at one. */
   private net: Online;
@@ -88,6 +91,7 @@ export class App implements Shell, Host {
     hudRoot: HTMLElement,
   ) {
     this.hud = new Hud(hudRoot);
+    this.voice = new VoiceDesk(this, this.hud);
     this.net = new Online(this, {
       open: (path, who, timeoutMs) => Link.open(path, who, timeoutMs),
       who: () => ({ key: playerKey(), name: myName() }),
@@ -320,6 +324,9 @@ export class App implements Shell, Host {
     this.session?.dispose();
     this.local = null;
     this.verifyNode = this.finalState = this.scoreNode = null;
+    // Voice notes are for a game with somebody on another phone.
+    const voiced = o.role === 'online' && VoiceDesk.fits(o.seats);
+    this.voice.close();
     this.hud.mount(o.seats, o.viewSeat, o.state, {
       onLeave: () => this.confirmLeave(),
       onEmote: o.role === 'local' ? undefined : (emoji) => this.session?.sendEmote(emoji),
@@ -328,8 +335,22 @@ export class App implements Shell, Host {
       onSpeed: (fast) => {
         this.view.speed = fast ? 2 : 1;
       },
+      voice: voiced ? this.voice.handlers(inTeams(o.state)) : undefined,
     });
-    this.session = new Session(this.view, this.hud, { ...o, onOver: (state) => this.over(state, o.role, o.viewSeat) });
+    this.session = new Session(this.view, this.hud, {
+      ...o,
+      ignores: (seat) => this.voice.ignores(seat),
+      onOver: (state) => this.over(state, o.role, o.viewSeat),
+    });
+    if (voiced) {
+      this.voice.open({
+        seats: o.seats,
+        strangers: this.net.strangers,
+        teams: inTeams(o.state),
+        send: (frame) => this.net.speak(frame),
+        report: (seat) => this.net.send({ t: 'report', seat }),
+      });
+    }
     this.fitBoard();
     if (import.meta.env.DEV) (window as unknown as { __ludo: unknown }).__ludo = this;
   }
@@ -440,31 +461,34 @@ export class App implements Shell, Host {
   }
 
   /**
-   * The player tapped somebody else's picture. Whoever runs a room of friends
-   * may take a player who is away out of the game; for anybody else, and for
-   * a player who is here, there is nothing to do.
+   * The player tapped somebody else's picture. Anybody can stop hearing them,
+   * and report a stranger's voice note. Whoever runs a room of friends may
+   * also take a player who is away out of the game.
    */
   private person(seat: number): void {
     const session = this.session;
     const info = session?.seats.find((s) => s.seat === seat);
-    if (!session || !info || session.over || this.net.strangers || !this.net.active) return;
-    if (session.host !== session.viewSeat || info.link !== 'cover') return;
+    if (!session || !info || session.over || !this.net.active) return;
+    const mayRemove = !this.net.strangers && session.host === session.viewSeat && info.link === 'cover';
+    const about = this.voice.actions(seat, () => this.dismiss());
+    if (!mayRemove && !about.length) return;
     this.dialog(
-      h('h2', {}, m.game.removeTitle(info.name)),
-      h('p', { class: 'fine' }, m.game.removeText),
-      h(
-        'div',
-        { class: 'row' },
-        button(m.game.stay, () => this.dismiss(), 'ghost'),
-        button(
-          m.game.remove,
-          () => {
-            this.dismiss();
-            this.net.send({ t: 'remove', seat });
-          },
-          'primary',
-        ),
-      ),
+      h('h2', {}, mayRemove ? m.game.removeTitle(info.name) : info.name),
+      ...(mayRemove
+        ? [
+            h('p', { class: 'fine' }, m.game.removeText),
+            button(
+              m.game.remove,
+              () => {
+                this.dismiss();
+                this.net.send({ t: 'remove', seat });
+              },
+              'primary',
+            ),
+          ]
+        : []),
+      ...about,
+      button(mayRemove ? m.game.stay : m.close, () => this.dismiss(), 'ghost'),
     );
   }
 
@@ -472,6 +496,7 @@ export class App implements Shell, Host {
   private dropSession(): void {
     this.session?.dispose();
     this.session = null;
+    this.voice.close();
     this.local = null;
     this.rematch = this.again = null;
     this.group = null;
@@ -494,6 +519,7 @@ export class App implements Shell, Host {
     const session = this.session!;
     const won = state.winners.includes(viewSeat);
     this.net.finished();
+    this.voice.close();
 
     // Each way of playing has its own record. A game on one phone with several people on it has none.
     const rivals = session.seats.filter((s) => s.kind === 'bot' && s.bot && (isSnakes(state) || !sameTeam(state, s.seat, viewSeat)));
@@ -616,6 +642,14 @@ export class App implements Shell, Host {
 
   revealed(): void {
     void this.tryVerify();
+  }
+
+  heard(seat: number, codec: number, sound: Uint8Array): void {
+    this.voice.heard(seat, codec, sound);
+  }
+
+  voiceOff(until: number): void {
+    this.voice.switchedOff(until);
   }
 
   counted(): void {
