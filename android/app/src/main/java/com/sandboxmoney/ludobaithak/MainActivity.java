@@ -1,4 +1,4 @@
-package com.ludonova.app;
+package com.sandboxmoney.ludobaithak;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
