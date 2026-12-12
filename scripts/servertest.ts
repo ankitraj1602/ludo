@@ -19,10 +19,14 @@ import {
   PING,
   PONG,
   PROTOCOL,
+  packVoice,
   pidText,
   type ServerMsg,
   type Standing,
   type StartMsg,
+  unpackVoice,
+  VOICE_MOST,
+  VOICE_TO,
 } from '../src/table/protocol';
 import { TIMING } from '../src/table/table';
 
@@ -57,6 +61,8 @@ class Phone {
   start: StartMsg | null = null;
   state: AnyState | null = null;
   log: Action[] = [];
+  /** The voice notes this phone was sent: who spoke, and how much sound came. */
+  voices: { seat: number; size: number }[] = [];
   private ws!: WebSocket;
 
   constructor(readonly name: string) {}
@@ -65,6 +71,7 @@ class Phone {
     this.closed = null;
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(`${SERVER}/${path}`);
+      ws.binaryType = 'arraybuffer';
       this.ws = ws;
       ws.onerror = () => reject(new Error(`${this.name} could not connect to ${path}`));
       // Over a real network an old connection can finish closing after the phone has connected again.
@@ -73,7 +80,11 @@ class Phone {
         if (this.ws === ws) this.closed = e.code;
       };
       ws.onmessage = (e) => {
-        if (this.ws === ws) this.take(String(e.data));
+        if (this.ws !== ws) return;
+        if (typeof e.data === 'string') return this.take(e.data);
+        // The only thing that is not text is a voice note.
+        const note = unpackVoice(e.data as ArrayBuffer);
+        if (note) this.voices.push({ seat: note.who, size: note.sound.byteLength });
       };
       ws.onopen = () => {
         this.say({ t: 'hello', v: PROTOCOL, key: this.key, name: this.name });
@@ -106,6 +117,11 @@ class Phone {
 
   ping(): void {
     this.ws.send(PING);
+  }
+
+  /** Send a voice note: so many bytes that stand for the sound. */
+  speak(size = 9000, to: number = VOICE_TO.all): void {
+    this.ws.send(packVoice(new Uint8Array(size).fill(7), to, 0));
   }
 
   /** Cut the connection without a goodbye, as a phone that lost its signal does. */
@@ -460,6 +476,53 @@ async function main(): Promise<void> {
     );
     await sleep(300);
     check('the table closes when the game is over', a.closed === 4000 && b.closed === 4000, `${a.closed} ${b.closed}`);
+  });
+
+  await scenario('Voice notes among four strangers', async () => {
+    const phones = [];
+    for (const name of ['Asha', 'Ravi', 'Mina', 'Dev']) phones.push(await new Phone(name).connect('play/table'));
+    const [a, b, c, d] = phones;
+    const starts = await Promise.all(phones.map((p) => p.have('start')));
+    const seat = starts[0].you;
+    const heard = async (count: number) => {
+      for (let i = 0; i < 300 && [b, c, d].some((p) => p.voices.length < count); i++) await sleep(10);
+      return [b, c, d].map((p) => p.voices.length);
+    };
+
+    a.speak(9000);
+    check('a voice note reaches everybody else at the table', (await heard(1)).join() === '1,1,1', (await heard(1)).join());
+    check("with the speaker's seat on it, and all of the sound", b.voices[0]?.seat === seat && b.voices[0]?.size === 9000);
+    check('and does not come back to the speaker', a.voices.length === 0);
+    // Straight away again: the server holds the speaker to the wait.
+    a.speak(9000);
+    await sleep(400);
+    check('a second one straight after is not passed on', (await heard(1)).join() === '1,1,1' && a.closed === null);
+
+    // Three different people report the speaker.
+    const told = a.next(['voice']);
+    for (const p of [b, c, d]) p.say({ t: 'report', seat });
+    const off = await told;
+    const days = (off.off - Date.now()) / 86_400_000;
+    check(
+      "reported by three people, the speaker's voice notes are switched off for some days",
+      days > 2 && days < 4,
+      `${days.toFixed(2)} days`,
+    );
+    const again = a.next(['voice']);
+    a.speak(9000);
+    check('and a voice note they send then is answered with that', (await again).off === off.off);
+    check('and passed on to nobody', (await heard(1)).join() === '1,1,1');
+    // Somebody else's voice is as it was.
+    b.speak(4000);
+    for (let i = 0; i < 300 && a.voices.length < 1; i++) await sleep(10);
+    check('while the others are heard as before', a.voices.length === 1 && a.voices[0].size === 4000);
+
+    // Something that is not a voice note, sent as one.
+    d.speak(VOICE_MOST + 1);
+    for (let i = 0; i < 300 && d.closed === null; i++) await sleep(10);
+    check('a frame too large to be a voice note ends the connection that sent it', d.closed === 4002, String(d.closed));
+    for (const p of [a, b, c]) p.say({ t: 'bye' });
+    for (const p of [a, b, c]) p.drop();
   });
 
   await scenario('A table that has been asleep', async () => {

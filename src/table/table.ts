@@ -25,7 +25,7 @@
 
 import { Bot, type BotMemory, type Choice, characterOf, decide, type Level } from '../ai/bots';
 import { BOT_IDS, type BotId, CAST } from '../ai/cast';
-import { type Action, canTeam, seatsFor } from '../engine/game';
+import { type Action, canTeam, sameTeam, seatsFor } from '../engine/game';
 import { type AnyState, createPlay, hasLeft, inTeams, isSnakes, ofLudo, play, seatOnTurn } from '../engine/play';
 import { drawsSince } from '../engine/rng';
 import { commitText } from '../fair';
@@ -51,6 +51,9 @@ import {
   type StartMsg,
   type TableKey,
   tableKey,
+  VOICE_MOST,
+  VOICE_REST_MS,
+  VOICE_TO,
 } from './protocol';
 
 /** A game is named by the start of the lock on its dice. */
@@ -113,6 +116,11 @@ interface Person {
   name: string;
   /** A table of strangers: the place matchmaking counted for this player, to hand back if they give up waiting. */
   ticket?: string;
+  /**
+   * Until when the player's voice notes are switched off; 0 if they are not. Unset until it has been asked:
+   * most people never send a voice note, and the question costs a look in the database.
+   */
+  quiet?: number;
 }
 
 interface Seat {
@@ -129,6 +137,10 @@ interface Seat {
   until?: number;
   /** A computer player's memory of the game so far. */
   mind?: BotMemory;
+  /** When the person last sent a voice note. */
+  spoke?: number;
+  /** The seats this person has reported in this game. */
+  reported?: number[];
 }
 
 interface Game {
@@ -191,6 +203,8 @@ export type Effect =
   | { type: 'left'; format: FormatId; lobby: string; ticket: string }
   /** A table of strangers turned a player away: matchmaking should stop sending people to it. */
   | { type: 'closed'; format: FormatId; lobby: string }
+  /** One stranger reported another's voice notes: `by` reported `pid`. */
+  | { type: 'report'; pid: string; by: string }
   /** Write the table to storage now. */
   | { type: 'save' }
   /** Nobody is connected: come back at this time (see `alarm`). */
@@ -220,7 +234,12 @@ export interface Output {
   /** Connections to close once everything has been sent. */
   closes: { conn: string; code: number }[];
   effects: Effect[];
+  /** A voice note is to be passed on: who is speaking, and the connections that are to hear it. */
+  voice?: { seat: number; to: string[] };
 }
+
+/** A phone's clock and the server's are not the same clock: a voice note this much early is let through. */
+const VOICE_SLACK_MS = 1500;
 
 const DEFAULT: Settings = { mode: 'classic', count: 4, teams: false, level: 'pro' };
 const mask = (s: AnyState): AnyState => ({ ...s, rng: 0 });
@@ -331,7 +350,60 @@ export class Table {
       else if (raw.t === 'emote') this.emote(conn, raw.emoji);
       else if (raw.t === 'tick') this.tick(conn);
       else if (raw.t === 'remove') this.remove(conn, raw.seat);
+      else if (raw.t === 'report') this.report(conn, raw.seat);
       else if (raw.t === 'bye') this.gone(conn, true);
+    });
+  }
+
+  /**
+   * Whose voice a connection's is, if the table has not been told yet whether
+   * that player's voice notes are switched off. Null if it knows, or if the
+   * connection is nobody's.
+   */
+  voiceUnknown(conn: string): string | null {
+    const p = this.person(conn);
+    return p && p.quiet === undefined ? p.pid : null;
+  }
+
+  /**
+   * Until when a player's voice notes are off, as the database has it; 0 if
+   * they are not. If it has just happened, the player is told.
+   */
+  voiceKnown(pid: string, until: number, now: number): Output {
+    return this.run(now, () => {
+      for (const p of this.s.people) {
+        if (p.pid !== pid) continue;
+        const news = until > now && p.quiet !== undefined && p.quiet !== until;
+        p.quiet = until;
+        if (news) this.send(p.conn, { t: 'voice', off: until });
+      }
+    });
+  }
+
+  /**
+   * A voice note came from a connection: `to` says who it is for, `size` how
+   * large the sound is. The output's `voice` says who is to hear it; without
+   * one it is not passed on. The sound itself never comes here.
+   */
+  voice(conn: string, to: number, size: number, now: number): Output {
+    return this.run(now, () => {
+      const game = this.s.game;
+      const p = this.person(conn);
+      const seat = game?.seats.find((x) => x.conn === conn);
+      // Voice notes are for the game: for somebody who is in it, while it is being played.
+      if (!game || !this.live || !p || !seat || hasLeft(game.state, seat.seat)) return;
+      if (!Number.isInteger(size) || size <= 0 || size > VOICE_MOST) return;
+      if ((p.quiet ?? 0) > now) return void this.send(conn, { t: 'voice', off: p.quiet! });
+      if (now - (seat.spoke ?? 0) < VOICE_REST_MS - VOICE_SLACK_MS) return;
+      const state = game.state;
+      const team = to === VOICE_TO.team && !isSnakes(state) && state.rules.teams;
+      const hear = game.seats.filter(
+        (x) => x !== seat && x.kind === 'human' && !!x.conn && (!team || (!isSnakes(state) && sameTeam(state, x.seat, seat.seat))),
+      );
+      // Nobody to hear it: nothing is passed on, and the sender has not used their turn to speak.
+      if (!hear.length) return;
+      seat.spoke = now;
+      this.out.voice = { seat: seat.seat, to: hear.map((x) => x.conn!) };
     });
   }
 
@@ -704,6 +776,24 @@ export class Table {
     const seat = game.seats.find((x) => x.seat === raw);
     if (seat?.kind !== 'human' || seat.link !== 'cover' || hasLeft(game.state, seat.seat)) return;
     this.advance(this.leave(seat), this.timing.showMs);
+  }
+
+  /**
+   * A stranger's voice note should not have been sent, says the player who
+   * heard it. Only somebody who has spoken in this game can be reported, only
+   * by somebody else who is in it, and only once by each. Friends are not
+   * reported: whoever does not want to hear a friend mutes them.
+   */
+  private report(conn: string, raw: unknown): void {
+    const s = this.s;
+    const game = s.game;
+    if (!game || s.kind !== 'open') return;
+    const by = game.seats.find((x) => x.conn === conn);
+    const whom = game.seats.find((x) => x.seat === raw);
+    if (!by?.pid || !whom?.pid || whom === by || whom.spoke === undefined) return;
+    if (by.reported?.includes(whom.seat)) return;
+    by.reported = [...(by.reported ?? []), whom.seat];
+    this.out.effects.push({ type: 'report', pid: whom.pid, by: by.pid });
   }
 
   private act(conn: string, raw: unknown): void {

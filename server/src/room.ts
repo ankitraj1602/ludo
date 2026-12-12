@@ -10,6 +10,10 @@
 //   running (WebSocket hibernation), and the heartbeat is answered without
 //   waking it.
 //
+//   A voice note is passed on and nothing else: from the connection it came
+//   in on to the ones that are to hear it, without being parsed, stored or
+//   logged. It costs what one message costs.
+//
 //   A move is not written to storage. Everything the table knows is a few
 //   kilobytes, and after every change that is attached to the open
 //   connections, which Cloudflare keeps for free while the object sleeps. It is
@@ -25,7 +29,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import { newId } from '../../src/matchmaking/protocol';
-import { CLOSE, type GroupWire, PING, PONG, type ServerMsg } from '../../src/table/protocol';
+import { CLOSE, type GroupWire, PING, PONG, type ServerMsg, unpackVoice } from '../../src/table/protocol';
 import { type Deps, dropMember, type Effect, type Output, recordGame, type Snapshot, Table, upsertGroup } from '../../src/table/table';
 import { type Debt, Debts } from './debts';
 import { Meter } from './guard';
@@ -33,6 +37,7 @@ import { failure, log } from './log';
 import { GONE_MS, KEEP_MS } from './player';
 import { type Counted, writeGame } from './records';
 import { type Env, matchmakerOf, PASS_HEADER, type Pass } from './shared';
+import { reportVoice, voiceOff } from './voice';
 
 /** What rides along with each connection while the object sleeps. */
 interface Attachment {
@@ -193,6 +198,12 @@ export class TableRoom extends DurableObject<Env> {
       case 'closed':
         await matchmakerOf(this.env, effect.format, effect.lobby).close(effect.format, effect.lobby);
         break;
+      case 'report': {
+        // If this was the report that made it enough, the player is at this table, and is told now.
+        const until = await reportVoice(this.env.DB, effect.pid, effect.by, Date.now());
+        if (until) await this.settle(table.voiceKnown(effect.pid, until, Date.now()));
+        break;
+      }
       case 'result': {
         const counted = await this.record({ type: 'result', at: Date.now(), ...effect.played });
         for (const [pid, conn] of Object.entries(effect.tell)) {
@@ -289,15 +300,52 @@ export class TableRoom extends DurableObject<Env> {
     const { id, ticket } = attached(ws);
     const now = Date.now();
     if (!this.meter.allow(id, now)) return this.eject(ws, 'flood');
+    // The one thing that is not text is a voice note.
+    if (typeof message !== 'string') return this.voice(ws, id, message, now);
     let data: unknown;
     try {
-      if (typeof message !== 'string' || message.length > MAX_MESSAGE) throw new Error('not a message');
+      if (message.length > MAX_MESSAGE) throw new Error('not a message');
       data = JSON.parse(message);
     } catch {
       return this.eject(ws, 'bad_message');
     }
     const table = await this.wake();
     await this.settle(table.message(id, data, now, ticket));
+  }
+
+  /**
+   * A voice note: pass it on to whoever the table says is to hear it, with
+   * the speaker's seat where the sender wrote who it was for. The sound is not
+   * looked at, and nothing of it stays here.
+   */
+  private async voice(ws: WebSocket, id: string, frame: ArrayBuffer, now: number): Promise<void> {
+    const note = unpackVoice(frame);
+    if (!note) return this.eject(ws, 'bad_message');
+    const table = await this.wake();
+    // The first time a player speaks at this table, the database is asked whether their voice is switched off.
+    // If it cannot say, they are heard: a fault of ours is not to silence anybody.
+    const pid = table.voiceUnknown(id);
+    if (pid) {
+      const until = await voiceOff(this.env.DB, pid, now).catch((err) => {
+        log('warn', 'voice_unchecked', failure(err));
+        return 0;
+      });
+      await this.settle(table.voiceKnown(pid, until, now));
+    }
+    const out = table.voice(id, note.who, note.sound.byteLength, now);
+    if (out.voice) {
+      const passed = new Uint8Array(frame.slice(0));
+      passed[1] = out.voice.seat;
+      const sockets = new Map(this.ctx.getWebSockets().map((socket) => [attached(socket).id, socket]));
+      for (const to of out.voice.to) {
+        try {
+          sockets.get(to)?.send(passed);
+        } catch {
+          /* gone; its close is on the way */
+        }
+      }
+    }
+    await this.settle(out);
   }
 
   /** Cut a connection that is not behaving as the app does. To the table, its player has dropped out. */

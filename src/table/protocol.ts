@@ -2,9 +2,10 @@
 //
 // A phone opens one connection to a table and keeps it for as long as it is
 // there: in the waiting room, through the game, and for the next game if the
-// same people play again. Everything is JSON, one message per frame. The only
-// frames that are not JSON are the heartbeat: the phone sends the text "ping"
-// and gets "pong" straight back.
+// same people play again. Everything is JSON, one message per frame, with two
+// exceptions. The heartbeat: the phone sends the text "ping" and gets "pong"
+// straight back. And a voice note, which is the only binary frame there is
+// (see VOICE below).
 
 import { LEVEL_IDS, type Level } from '../ai/bots';
 import type { BotId } from '../ai/cast';
@@ -51,6 +52,47 @@ export const cleanMoveCode = (raw: string): string => raw.replace(/\D/g, '').sli
 export const MOVE_MS = 10 * 60_000;
 /** What is moved is the player's key, name and records: a few kilobytes. More than this is not that. */
 export const MOVE_MOST = 24 * 1024;
+
+// ------------------------------------------------------------ voice notes
+//
+// A voice note is a few seconds of speech from one player to the table. It
+// travels as one binary frame: three bytes, then the sound exactly as the
+// phone recorded it. The server reads the three bytes, passes the frame on
+// to the phones that are to hear it, and keeps nothing.
+//
+//   from a phone:  [VOICE, to,   codec, sound...]   to: one of VOICE_TO
+//   to a phone:    [VOICE, seat, codec, sound...]   seat: who is speaking
+
+/** The first byte of a voice note's frame. */
+export const VOICE = 1;
+export const VOICE_HEAD = 3;
+/** Who a voice note is for: everyone at the table, or in a game in teams the sender's own side. */
+export const VOICE_TO = { all: 0, team: 1 } as const;
+/** What the sound is recorded as, by the number that stands for it in the frame. Phones differ in what they can record. */
+export const VOICE_CODECS = ['audio/webm;codecs=opus', 'audio/mp4'] as const;
+/** The longest a voice note may be. */
+export const VOICE_MS = 5000;
+/** Five seconds of speech as the app records it is some ten kilobytes. Anything much larger is not that. */
+export const VOICE_MOST = 48 * 1024;
+/** After a voice note its sender waits this long before the next. */
+export const VOICE_REST_MS = 15_000;
+
+/** The frame a phone sends: the sound, who it is for and what it was recorded as. */
+export function packVoice(sound: Uint8Array, to: number, codec: number): Uint8Array<ArrayBuffer> {
+  const frame = new Uint8Array(VOICE_HEAD + sound.byteLength);
+  frame.set([VOICE, to, codec]);
+  frame.set(sound, VOICE_HEAD);
+  return frame;
+}
+
+/** A voice note's frame taken apart, or null if it is not one. `who` is the frame's second byte: who it is for, or who is speaking. */
+export function unpackVoice(frame: ArrayBuffer): { who: number; codec: number; sound: Uint8Array } | null {
+  const size = frame.byteLength - VOICE_HEAD;
+  if (size <= 0 || size > VOICE_MOST) return null;
+  const [kind, who, codec] = new Uint8Array(frame, 0, VOICE_HEAD);
+  if (kind !== VOICE || codec >= VOICE_CODECS.length) return null;
+  return { who, codec, sound: new Uint8Array(frame, VOICE_HEAD) };
+}
 
 const LEVELS: readonly string[] = LEVEL_IDS;
 
@@ -231,6 +273,11 @@ export type ServerMsg =
    */
   | { t: 'due'; due: number }
   | { t: 'emote'; seat: number; emoji: string }
+  /**
+   * The player's voice notes are switched off until `off` (milliseconds since 1970), because several people
+   * reported them. Said when they try to send one, and at the moment it happens if they are at a table.
+   */
+  | { t: 'voice'; off: number }
   /** The game is over: the dice seed, to check every roll against the lock. */
   | { t: 'reveal'; seed: number; salt: string }
   | { t: 'score'; group: GroupWire }
@@ -261,6 +308,8 @@ export type ClientMsg =
    * the computer player that was holding the seat. They cannot come back into this game.
    */
   | { t: 'remove'; seat: number }
+  /** In a game with strangers: the player in this seat sent a voice note that should not have been sent. */
+  | { t: 'report'; seat: number }
   /** Leaving on purpose. A connection that simply closes is a player who may come back. */
   | { t: 'bye' };
 

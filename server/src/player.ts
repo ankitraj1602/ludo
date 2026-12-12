@@ -24,6 +24,7 @@ import { allowed } from './limit';
 import { log } from './log';
 import { forgetStatements, readRecord, sweepStatements } from './records';
 import type { Env } from './shared';
+import { voiceForgetStatements, voiceSweepStatements } from './voice';
 
 /** Records and groups nobody has played in for this long are deleted (see `sweep`, and `expire` in room.ts). */
 export const KEEP_MS = 730 * 24 * 60 * 60 * 1000;
@@ -91,7 +92,7 @@ async function forget(request: Request, env: Env): Promise<Response> {
   await Promise.all(groups.map((id) => env.TABLE.get(env.TABLE.idFromName(`g:${id}`)).forget(pid)));
   const unlist = env.DB.prepare('DELETE FROM members WHERE pid = ?1 AND grp = ?2');
   const statements = groups.map((id) => unlist.bind(pid, id));
-  if (!more) statements.push(...forgetStatements(env.DB, pid));
+  if (!more) statements.push(...forgetStatements(env.DB, pid), ...voiceForgetStatements(env.DB, pid));
   await env.DB.batch(statements);
 
   // Not who: that somebody did, and how much there was.
@@ -191,15 +192,18 @@ export function player(
  * over. Groups are not here: each tidies itself away (see `expire` in room.ts).
  */
 export async function sweep(env: Env, now: number): Promise<void> {
-  const [moves, forgotten, tallies, pairs] = await env.DB.batch([
+  const [moves, forgotten, tallies, pairs, reports, voices] = await env.DB.batch([
     env.DB.prepare('DELETE FROM moves WHERE expires <= ?1').bind(now),
     env.DB.prepare('DELETE FROM forgotten WHERE at <= ?1').bind(now - GONE_MS),
     ...sweepStatements(env.DB, now - KEEP_MS),
+    ...voiceSweepStatements(env.DB, now),
   ]);
   log('info', 'swept', {
     moves: moves.meta.changes,
     forgotten: forgotten.meta.changes,
     tallies: tallies.meta.changes,
     pairs: pairs.meta.changes,
+    reports: reports.meta.changes,
+    voices: voices.meta.changes,
   });
 }

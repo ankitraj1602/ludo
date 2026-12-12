@@ -4,7 +4,20 @@ import type { Action } from '../engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../engine/play';
 import { verifyGame } from '../fair';
 import type { FormatId } from '../matchmaking/protocol';
-import { type ClientMsg, PID_LENGTH, PROTOCOL, pidText, type ServerMsg, type StartMsg } from './protocol';
+import {
+  type ClientMsg,
+  PID_LENGTH,
+  PROTOCOL,
+  packVoice,
+  pidText,
+  type ServerMsg,
+  type StartMsg,
+  unpackVoice,
+  VOICE,
+  VOICE_MOST,
+  VOICE_REST_MS,
+  VOICE_TO,
+} from './protocol';
 import {
   type Deps,
   dropMember,
@@ -982,5 +995,160 @@ describe('Snakes & Ladders at a table', () => {
         .sort(),
     ).toEqual([first, others[1]].map((c) => pid('abcd'.indexOf(c) + 1)).sort());
     expect(played.players.filter((p) => p.won).length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('voice notes', () => {
+  /** A voice note of ordinary size from a phone: who the table says is to hear it, as (speaker, listeners), or null. */
+  const speak = (room: Room, conn: string, to: number = VOICE_TO.all, size = 9000) => {
+    const out = room.table.voice(conn, to, size, room.now);
+    room.take(out);
+    return out.voice ? { seat: out.voice.seat, to: [...out.voice.to].sort() } : null;
+  };
+
+  /** Four friends in a room, playing in teams: a and c against b and d. */
+  function teams(): Room {
+    const room = new Room({ kind: 'room', code: '123456' });
+    for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
+    room.say('a', { t: 'set', settings: { mode: 'rush', count: 4, teams: true, level: 'easy' } });
+    room.say('a', { t: 'start' });
+    return room;
+  }
+
+  it('travel as a frame of three bytes and the sound, and nothing else is one', () => {
+    const sound = new Uint8Array([9, 8, 7, 6]);
+    const frame = packVoice(sound, VOICE_TO.team, 1);
+    expect([...frame]).toEqual([VOICE, 1, 1, 9, 8, 7, 6]);
+    const back = unpackVoice(frame.buffer as ArrayBuffer)!;
+    expect(back).toMatchObject({ who: 1, codec: 1 });
+    expect([...back.sound]).toEqual([9, 8, 7, 6]);
+    const bytes = (...list: number[]) => new Uint8Array(list).buffer as ArrayBuffer;
+    // No sound, another kind of frame, a codec nobody knows, and more than five seconds could ever be.
+    expect(unpackVoice(bytes(VOICE, 0, 0))).toBeNull();
+    expect(unpackVoice(bytes(2, 0, 0, 1))).toBeNull();
+    expect(unpackVoice(bytes(VOICE, 0, 9, 1))).toBeNull();
+    expect(unpackVoice(packVoice(new Uint8Array(VOICE_MOST + 1), 0, 0).buffer as ArrayBuffer)).toBeNull();
+    expect(unpackVoice(packVoice(new Uint8Array(VOICE_MOST), 0, 0).buffer as ArrayBuffer)).not.toBeNull();
+  });
+
+  it("go to everybody else at the table, and in a game in teams to the speaker's own side if asked", () => {
+    const room = teams();
+    expect(speak(room, 'a')).toEqual({ seat: 0, to: ['b', 'c', 'd'] });
+    room.now += VOICE_REST_MS;
+    expect(speak(room, 'a', VOICE_TO.team)).toEqual({ seat: 0, to: ['c'] });
+    expect(speak(room, 'b', VOICE_TO.team)).toEqual({ seat: 1, to: ['d'] });
+
+    // Without teams there is no side to speak to: it goes to everyone.
+    const duel = strangers();
+    duel.hello('a', 1);
+    duel.hello('b', 2);
+    expect(speak(duel, 'b', VOICE_TO.team)).toEqual({ seat: 2, to: ['a'] });
+  });
+
+  it('are spaced out: after one, the speaker waits before the next', () => {
+    const room = teams();
+    expect(speak(room, 'a')).not.toBeNull();
+    room.now += VOICE_REST_MS - 5000;
+    expect(speak(room, 'a')).toBeNull();
+    // Somebody else has not spoken yet, and may.
+    expect(speak(room, 'b')).not.toBeNull();
+    // A phone's clock may run a little ahead of the server's.
+    room.now += 4000;
+    expect(speak(room, 'a')).not.toBeNull();
+    // The wait outlasts the server going to sleep in between.
+    room.reborn();
+    room.now += 3000;
+    expect(speak(room, 'a')).toBeNull();
+  });
+
+  it('are only passed on in a game, from somebody in it, to somebody who can hear', () => {
+    const room = new Room({ kind: 'room', code: '123456' });
+    room.hello('a', 1);
+    room.hello('b', 2);
+    // In the waiting room, from a connection nobody knows, with no sound or too much of it.
+    expect(speak(room, 'a')).toBeNull();
+    room.say('a', { t: 'set', settings: { mode: 'rush', count: 2, teams: false, level: 'easy' } });
+    room.say('a', { t: 'start' });
+    expect(speak(room, 'zz')).toBeNull();
+    expect(speak(room, 'a', VOICE_TO.all, 0)).toBeNull();
+    expect(speak(room, 'a', VOICE_TO.all, VOICE_MOST + 1)).toBeNull();
+    expect(speak(room, 'a', VOICE_TO.all, 1.5)).toBeNull();
+    // None of those used up the speaker's turn to speak.
+    expect(speak(room, 'a')).toEqual({ seat: 0, to: ['b'] });
+    // Nobody there to hear: it is not passed on, and does not count either.
+    room.drop('a');
+    expect(speak(room, 'b')).toBeNull();
+    room.hello('a2', 1);
+    expect(speak(room, 'b')).toEqual({ seat: 2, to: ['a2'] });
+    // When the game is over, so are the voice notes.
+    room.play(['a2', 'b']);
+    room.now += VOICE_REST_MS;
+    expect(speak(room, 'b')).toBeNull();
+  });
+
+  it('are not passed on from a player who has left the game', () => {
+    const room = strangers('table');
+    for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
+    room.say('d', { t: 'bye' });
+    expect(speak(room, 'd')).toBeNull();
+    expect(speak(room, 'a')).toEqual({ seat: 0, to: ['b', 'c'] });
+  });
+
+  it("ask the database once whether a player's voice is switched off, and say so if it is", () => {
+    const room = strangers();
+    room.hello('a', 1);
+    room.hello('b', 2);
+    expect(room.table.voiceUnknown('a')).toBe(pid(1));
+    expect(room.table.voiceUnknown('zz')).toBeNull();
+    const until = room.now + 86_400_000;
+    room.take(room.table.voiceKnown(pid(1), until, room.now));
+    expect(room.table.voiceUnknown('a')).toBeNull();
+    // Told as an answer to trying, not before.
+    expect(room.got('a', 'voice')).toEqual([]);
+    expect(speak(room, 'a')).toBeNull();
+    expect(room.last('a', 'voice')).toEqual({ t: 'voice', off: until });
+    // The other player's voice is fine, and the answer is kept while the server sleeps.
+    room.take(room.table.voiceKnown(pid(2), 0, room.now));
+    room.reborn();
+    expect(room.table.voiceUnknown('b')).toBeNull();
+    expect(speak(room, 'b')).toEqual({ seat: 2, to: ['a'] });
+    // When the days are over the voice is back.
+    room.now = until + 1;
+    expect(speak(room, 'a')).toEqual({ seat: 0, to: ['b'] });
+  });
+
+  it('can be reported by a stranger who was sent one, once', () => {
+    const room = strangers('table');
+    for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
+    const seatOf = (conn: string) => room.views.get(conn)!.start.you;
+    // Nobody has said anything: there is nothing to report.
+    room.say('b', { t: 'report', seat: seatOf('a') });
+    expect(room.effect('report')).toEqual([]);
+    room.take(room.table.voiceKnown(pid(1), 0, room.now));
+    expect(speak(room, 'a')).not.toBeNull();
+    room.say('b', { t: 'report', seat: seatOf('a') });
+    room.say('b', { t: 'report', seat: seatOf('a') });
+    room.say('c', { t: 'report', seat: seatOf('a') });
+    // Not oneself, not a seat that is not there, not somebody who kept quiet.
+    room.say('a', { t: 'report', seat: seatOf('a') });
+    room.say('b', { t: 'report', seat: 9 });
+    room.say('b', { t: 'report', seat: seatOf('c') });
+    expect(room.effect('report')).toEqual([
+      { type: 'report', pid: pid(1), by: pid(2) },
+      { type: 'report', pid: pid(1), by: pid(3) },
+    ]);
+    // The report that makes it enough: the player is told at once, and is not heard again.
+    const until = room.now + 3 * 86_400_000;
+    room.take(room.table.voiceKnown(pid(1), until, room.now));
+    expect(room.last('a', 'voice')).toEqual({ t: 'voice', off: until });
+    room.now += VOICE_REST_MS;
+    expect(speak(room, 'a')).toBeNull();
+  });
+
+  it('cannot be reported among friends', () => {
+    const room = teams();
+    expect(speak(room, 'a')).not.toBeNull();
+    room.say('b', { t: 'report', seat: 0 });
+    expect(room.effect('report')).toEqual([]);
   });
 });
