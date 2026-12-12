@@ -391,9 +391,15 @@ async function main(): Promise<void> {
     ravi.say({ t: 'remove', seat: seatOf('Mina') });
     await sleep(400);
     check('somebody who does not run the room cannot take them out', (asha.state?.out.length ?? 1) === 0);
+    // Both phones have to hear of it before either moves again: over a real network that takes a moment.
+    const heard = Promise.all([asha, ravi].map((p) => p.next(['update'])));
     asha.say({ t: 'remove', seat: seatOf('Mina') });
-    await play([asha, ravi], () => (asha.state?.out.length ?? 0) > 0);
-    check('the one who runs it can, and the seat is empty from then on', asha.state?.out.join() === String(seatOf('Mina')));
+    await heard;
+    await sleep(400);
+    check(
+      'the one who runs it can, and the seat is empty from then on',
+      asha.state?.out.join() === String(seatOf('Mina')) && ravi.state?.out.join() === String(seatOf('Mina')),
+    );
     await mina.connect(`room/${code}`);
     const answer = await mina.next(['start', 'lobby', 'gone', 'full']);
     check('they cannot come back into this game', answer.t !== 'start', answer.t);
