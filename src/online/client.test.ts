@@ -4,7 +4,7 @@ import { type Group, groups } from '../groups';
 import type { FormatId } from '../matchmaking/protocol';
 import type { Ended, Who, Wire } from '../net/link';
 import { identify, playerId } from '../player';
-import { tallyOf } from '../stats';
+import { emptyStanding, myRecord, wanted } from '../record';
 import { load, save } from '../storage';
 import type { ClientMsg, GroupWire, LobbyInfo, ServerMsg, StartMsg } from '../table/protocol';
 import {
@@ -121,6 +121,9 @@ class FakeHost implements Host {
     const game = new FakeGame();
     this.games.push(game);
     return game;
+  }
+  counted(): void {
+    this.shown.push('counted');
   }
   stalled(): void {
     this.shown.push('stalled');
@@ -375,16 +378,29 @@ describe('a game with anyone', () => {
     expect(net.active).toBe(false);
   });
 
-  it('counts the game from its start in the record for its kind, and takes the count the server sends', async () => {
+  it('knows its copy of the record is behind once a game against people is on, and takes the count the server sends', async () => {
     void net.anyone('duel');
     await settle();
     const wire = server.last;
     wire.say({ t: 'lobby', lobby: open() });
     wire.say(start({ drop: true, board: 'duel' }));
-    expect(host.starts[0]).toMatchObject({ board: 'duel', group: null, resumed: false, you: 0 });
-    expect(tallyOf('duel')).toMatchObject({ games: 1, open: true });
-    wire.say({ t: 'record', board: 'duel', tally: { games: 5, wins: 3, streak: 2, best: 2 } });
-    expect(tallyOf('duel')).toEqual({ games: 5, wins: 3, streak: 2, best: 2, open: false });
+    expect(host.starts[0]).toMatchObject({ board: 'duel', group: null, resumed: false, you: 0, host: null });
+    expect(myRecord()).toMatchObject({ stale: true, ludo: { played: 0 } });
+    host.take();
+    const standing = { ...emptyStanding(), played: 5, won: 3, streak: 2, best: 2, anyone: [5, 3] as [number, number] };
+    wire.say({ t: 'stats', family: 'ludo', standing, friends: [] });
+    expect(host.take()).toEqual(['counted']);
+    expect(myRecord()).toMatchObject({
+      stale: false,
+      ludo: { played: 5, won: 3, streak: 2, best: 2, anyone: [5, 3] },
+      snakes: { played: 0 },
+    });
+  });
+
+  it('is told who runs a room of friends', async () => {
+    const wire = await playing({ host: 2 });
+    expect(host.starts[0]).toMatchObject({ host: 2 });
+    expect(wire).toBeDefined();
   });
 });
 
@@ -491,7 +507,6 @@ describe('a game', () => {
 describe('a connection that drops', () => {
   it('is restored at the same table, and the game picks up where the server says it is', async () => {
     const wire = await playing({ board: 'duel', drop: true });
-    expect(tallyOf('duel').games).toBe(1);
     wire.drop();
     expect(host.game.held).toBe(1);
     expect(host.take()).toEqual(['stalled']);
@@ -505,8 +520,8 @@ describe('a connection that drops', () => {
     expect(host.starts[1]).toMatchObject({ link: back, resumed: true });
     // The dice are checked from where this phone came back in.
     expect(net.dice.base).toEqual({ state: position, drawn: 17 });
-    // Coming back is not another game.
-    expect(tallyOf('duel').games).toBe(1);
+    // The record is still to be heard about.
+    expect(wanted()).toBe(true);
   });
 
   it('is tried again and again with longer pauses, and then given up', async () => {

@@ -1,14 +1,11 @@
-// The player's own record: one tally for games against the computer and one
-// for each kind of game with strangers. Games in a room with friends are not
-// counted here; they have a scoreboard of their own that the whole group
-// shares (see groups.ts).
+// The player's record against the computer, counted on this device and
+// nowhere else: a game against the computer needs no server, so no server
+// sees it.
 //
-// Games against the computer are counted on this device and nowhere else.
-// Games with strangers are counted by the game server, which saw them: the
-// phone keeps count as well, so the record is right the moment a game ends,
-// and takes the server's count whenever it is sent one.
+// Games against people on other phones are counted by the game server (see
+// record.ts for this phone's copy). Games on one shared phone are counted for
+// nobody: the phone cannot know who is who.
 
-import type { FormatId } from './matchmaking/protocol';
 import { load, save } from './storage';
 import type { Tally as Counted } from './table/protocol';
 
@@ -17,8 +14,8 @@ export interface Tally extends Counted {
   open: boolean;
 }
 
-/** 'computer', or the format of a game with strangers. */
-export type Board = 'computer' | FormatId;
+/** What is counted here. One thing today; a name for it keeps what is stored open to more. */
+export type Board = 'computer';
 
 export const EMPTY: Tally = { games: 0, wins: 0, streak: 0, best: 0, open: false };
 
@@ -55,6 +52,3 @@ const write = (board: Board, tally: Tally): void => save(KEY, { ...read(), [boar
 
 export const noteStart = (board: Board): void => write(board, started(tallyOf(board)));
 export const noteFinish = (board: Board, won: boolean): void => write(board, finished(tallyOf(board), won));
-/** The server's count for a game with strangers, sent when one ends. It takes the place of this phone's own. */
-export const setTally = (board: Board, t: Counted): void =>
-  write(board, { games: count(t.games), wins: count(t.wins), streak: count(t.streak), best: count(t.best), open: false });

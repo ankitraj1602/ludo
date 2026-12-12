@@ -4,7 +4,7 @@ import { PROTOCOL } from '../table/protocol';
 // A build has a server or it has none; these are about the one that has.
 vi.mock('./link', () => ({ HTTP_SERVER: 'https://game.example' }));
 
-const { forgetOnServer, moveIn, moveOut, PRIVACY_URL } = await import('./data');
+const { fetchRecord, forgetOnServer, moveIn, moveOut, PRIVACY_URL } = await import('./data');
 
 const KEY = 'a'.repeat(64);
 
@@ -23,6 +23,21 @@ function server(...answers: ([number, object] | Error)[]): { send: typeof fetch;
 describe('asking the server about a player’s own data', () => {
   it('knows where the privacy policy is', () => {
     expect(PRIVACY_URL).toBe('https://game.example/privacy');
+  });
+
+  it('fetches the record, and makes of it something safe to show', async () => {
+    const ludo = { played: 3, won: 2, streak: 1, best: 2, anyone: [1, 1], friends: [2, 1], table: { '2': [3, 2] } };
+    const friend = { pid: 'b'.repeat(32), name: 'Ravi', ludo: [2, 1, 1], snakes: [0, 0, 0], at: 7 };
+    const { send, asked } = server([200, { ok: true, ludo, snakes: null, friends: [friend, { pid: 'x' }] }]);
+    const fetched = await fetchRecord(KEY, send);
+    expect(asked).toEqual([{ url: 'https://game.example/record', body: { v: PROTOCOL, key: KEY } }]);
+    expect(fetched).toMatchObject({ ludo: { played: 3, won: 2, table: { '2': [3, 2], teams: [0, 0] } }, snakes: null, friends: [friend] });
+  });
+
+  it('says why when the record cannot be had', async () => {
+    expect(await fetchRecord(KEY, server(new Error('offline')).send)).toBe('reach');
+    expect(await fetchRecord(KEY, server([429, { ok: false, error: 'busy' }]).send)).toBe('busy');
+    expect(await fetchRecord(KEY, server([400, { ok: false, error: 'version' }]).send)).toBe('old');
   });
 
   it('has everything deleted, saying which version of the app is asking', async () => {

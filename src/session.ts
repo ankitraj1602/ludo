@@ -5,7 +5,7 @@
 import { Bot, type Choice, characterOf, type Level } from './ai/bots';
 import type { BotId } from './ai/cast';
 import { type Action, currentPlayer, DASH_STEPS, type GameState } from './engine/game';
-import { type AnyEvent, type AnyState, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
+import { type AnyEvent, type AnyState, hasLeft, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
 import { TRACKS } from './engine/snakes';
 import { m } from './i18n';
 import type { ClientMsg, Link, ServerMsg } from './table/protocol';
@@ -39,6 +39,8 @@ export interface SessionOptions {
   link?: { send(msg: ClientMsg): void };
   /** Dice rolled before this session began, when it carries on a game already under way. */
   rolls?: Record<number, number[]>;
+  /** Online, among friends: the seat of whoever runs the room. */
+  host?: number | null;
   onOver: (state: AnyState) => void;
 }
 
@@ -73,6 +75,10 @@ export class Session {
   private held = false;
   /** The bots this device plays for, by seat. Each remembers the game so far. */
   private bots = new Map<number, Bot>();
+  /** Online, among friends: the seat of whoever runs the room, who may take out a player who is away. */
+  host: number | null;
+  /** How many people were playing on this phone when the game began. */
+  readonly people: number;
 
   constructor(
     private view: BoardView,
@@ -81,6 +87,8 @@ export class Session {
   ) {
     this.state = o.state;
     this.rolls = o.rolls ?? {};
+    this.host = o.host ?? null;
+    this.people = this.here().length;
     view.startGame(o.state, o.viewSeat);
     view.onDice = () => this.localInput({ type: 'roll' });
     view.onToken = (seat, token) => {
@@ -97,6 +105,47 @@ export class Session {
   /** The game has been played to its end. */
   get over(): boolean {
     return this.state.phase === 'over';
+  }
+
+  get viewSeat(): number {
+    return this.o.viewSeat;
+  }
+
+  // ---------------------------------------------------- somebody has to go
+
+  /** The people playing on this phone who are still in the game. */
+  here(): SeatInfo[] {
+    return this.seats.filter((s) => s.kind === 'human' && s.owner === 'local' && !hasLeft(this.state, s.seat));
+  }
+
+  private mayGo(seat: number): SeatInfo | null {
+    if (this.o.role !== 'local' || this.over) return null;
+    return this.here().find((s) => s.seat === seat) ?? null;
+  }
+
+  /**
+   * A game on one phone: somebody has to go, and is taken out of the game.
+   * Their pieces come off the board and the others play on, as when a player
+   * leaves a game with strangers.
+   */
+  takeOut(seat: number): boolean {
+    if (!this.mayGo(seat)) return false;
+    this.apply({ type: 'leave', seat });
+    return true;
+  }
+
+  /** A game on one phone: somebody has to go, and a computer player takes their seat from here on. */
+  handOver(seat: number, bot: BotId, level: Level): boolean {
+    const info = this.mayGo(seat);
+    if (!info) return false;
+    Object.assign(info, { kind: 'bot', owner: 'bot', bot, level });
+    this.hud.reseat(info, this.state);
+    // If it was their turn the computer player takes it, once the board has caught up.
+    if (this.queued === 0) {
+      this.closeInput();
+      this.prompt();
+    }
+    return true;
   }
 
   dispose(): void {
@@ -140,7 +189,10 @@ export class Session {
       if (info?.kind !== 'human') return;
       if (msg.link === 'lost' || msg.link === 'cover') info.link = msg.link;
       else delete info.link;
+      if (Number.isInteger(msg.host)) this.host = Number(msg.host);
       this.hud.setLink(info.seat, info.link ?? 'ok');
+      // Whoever runs the room may take them out, and is told how.
+      if (msg.link === 'cover' && this.host === this.o.viewSeat) this.hud.toast(m.game.awayHost(info.name));
     } else if (msg.t === 'due') {
       this.dueIn(Number(msg.due) || 0);
     }

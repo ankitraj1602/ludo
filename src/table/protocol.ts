@@ -105,13 +105,61 @@ export interface GroupWire {
   score: Record<string, Cell>;
 }
 
-/** A player's record in one kind of game with strangers, as the server keeps it. */
+/** A count kept on the phone for games against the computer. */
 export interface Tally {
   games: number;
   wins: number;
   streak: number;
   best: number;
 }
+
+/**
+ * The two games are counted apart: Ludo is won, Snakes & Ladders is drawn by
+ * lot, and a record that mixed them would say nothing about either.
+ */
+export type Family = 'ludo' | 'snakes';
+export const FAMILIES: readonly Family[] = ['ludo', 'snakes'];
+export const familyOf = (mode: PlayId): Family => (isTrack(mode) ? 'snakes' : 'ludo');
+
+/** The tables a record is broken down by: how many seats, or a game in teams whatever its size. */
+export const TABLE_KEYS = ['2', '3', '4', '5', '6', 'teams'] as const;
+export type TableKey = (typeof TABLE_KEYS)[number];
+export const tableKey = (seats: number, teams: boolean): TableKey =>
+  teams ? 'teams' : (String(Math.min(MAX_PLAYERS, Math.max(2, seats))) as TableKey);
+
+/**
+ * A player's record in one of the two games, against people on other phones:
+ * strangers and friends. Games against the computer and games on one shared
+ * phone are not in it. Kept by the server, one row for each player and game.
+ */
+export interface Standing {
+  played: number;
+  won: number;
+  /** Wins in a row up to now, and the longest such run. */
+  streak: number;
+  best: number;
+  /** The same games, by who they were with... */
+  anyone: Cell;
+  friends: Cell;
+  /** ...and by the table they were played at. Each adds up to `played` and `won`. */
+  table: Record<TableKey, Cell>;
+}
+
+/** Games two people played in the same room: how many, and how many each won when the other did not. */
+export type Versus = [together: number, mine: number, theirs: number];
+
+/** One friend, as the player they are a friend of sees them. */
+export interface FriendRecord {
+  pid: string;
+  name: string;
+  ludo: Versus;
+  snakes: Versus;
+  /** When they last played together. */
+  at: number;
+}
+
+/** A phone keeps this many friends, the ones played with most recently. */
+export const MOST_FRIENDS = 30;
 
 export interface PublicSeat {
   seat: number;
@@ -164,6 +212,8 @@ export interface StartMsg {
   board?: FormatId;
   /** The saved group this game counts for. Its scores follow in a `score` message. */
   group?: GroupWire;
+  /** A game among friends: the seat of whoever runs the room, who may take a player who is away out of the game. */
+  host?: number;
 }
 
 export type ServerMsg =
@@ -171,7 +221,8 @@ export type ServerMsg =
   | StartMsg
   /** `pause`: a computer player made this move, and should seem to think for so many milliseconds first. */
   | { t: 'update'; events: AnyEvent[]; state: AnyState; pause?: number }
-  | { t: 'link'; seat: number; link: Link }
+  /** `host`: the seat of whoever runs the room from now on, in a game among friends. */
+  | { t: 'link'; seat: number; link: Link; host?: number }
   /**
    * In so many milliseconds something is due that only happens when a phone
    * asks for it: a turn runs out, or a player who lost their connection has
@@ -183,7 +234,8 @@ export type ServerMsg =
   /** The game is over: the dice seed, to check every roll against the lock. */
   | { t: 'reveal'; seed: number; salt: string }
   | { t: 'score'; group: GroupWire }
-  | { t: 'record'; board: FormatId; tally: Tally }
+  /** A game against people has been counted: the player's record in that game as it now stands, and the friends who were in it. */
+  | { t: 'stats'; family: Family; standing: Standing; friends: FriendRecord[] }
   /** Nobody else came. The phone plays its game against computer players by itself. */
   | { t: 'alone' }
   /** The table has no seat for this player: it is full, or its game has started. */
@@ -204,6 +256,11 @@ export type ClientMsg =
   | { t: 'act'; action: Action }
   | { t: 'emote'; emoji: string }
   | { t: 'tick' }
+  /**
+   * From whoever runs a room: take a friend who is away out of the game, so that the others play on without
+   * the computer player that was holding the seat. They cannot come back into this game.
+   */
+  | { t: 'remove'; seat: number }
   /** Leaving on purpose. A connection that simply closes is a player who may come back. */
   | { t: 'bye' };
 

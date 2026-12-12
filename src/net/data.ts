@@ -1,7 +1,8 @@
-// A player's own data on the game server: deleting it, and taking it to
-// another phone. Plain requests, not a connection to a table (see
+// A player's own data on the game server: reading their record, deleting it
+// all, and taking it to another phone. Plain requests, not a connection to a table (see
 // server/src/player.ts for the other end).
 
+import { cleanFriends, cleanStanding, type Fetched } from '../record';
 import { cleanMoveCode, MOVE_LENGTH, PROTOCOL } from '../table/protocol';
 import { HTTP_SERVER } from './link';
 
@@ -37,6 +38,14 @@ function failure(reply: Reply | null): Failure {
   if (!reply) return 'reach';
   if (reply.status === 429) return 'busy';
   return reply.body.error === 'version' ? 'old' : 'reach';
+}
+
+/** The player's record against people, as the server has it. A player it has never counted a game for has an empty one. */
+export async function fetchRecord(key: string, send: typeof fetch = fetch): Promise<Fetched | Failure> {
+  const reply = await post('record', { key }, send);
+  if (reply?.status !== 200 || reply.body.ok !== true) return failure(reply);
+  const { ludo, snakes, friends } = reply.body;
+  return { ludo: ludo ? cleanStanding(ludo) : null, snakes: snakes ? cleanStanding(snakes) : null, friends: cleanFriends(friends) };
 }
 
 /** Have the server delete everything it keeps about the player with this key. Resolves to null when it is all gone. */

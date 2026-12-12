@@ -261,6 +261,86 @@ describe('a room with a number', () => {
     expect(room.last('a', 'link')).toMatchObject({ seat: 2, link: 'ok' });
   });
 
+  it('lets whoever runs the room take a friend who is away out of the game, and nobody else', () => {
+    const room = new Room({ kind: 'room', code: '123456' });
+    room.hello('a', 1, 'Asha');
+    room.hello('b', 2, 'Ravi');
+    room.hello('c', 3, 'Mina');
+    room.say('a', { t: 'set', settings: { mode: 'rush', count: 3, teams: false, level: 'pro' } });
+    room.say('a', { t: 'start' });
+    const seats = room.views.get('a')!.start.seats;
+    const [asha, ravi, mina] = ['Asha', 'Ravi', 'Mina'].map((name) => seats.find((s) => s.name === name)!.seat);
+    // Everybody is told who runs the room.
+    expect(['a', 'b', 'c'].map((c) => room.views.get(c)!.start.host)).toEqual([asha, asha, asha]);
+
+    // Somebody who is here cannot be put out.
+    room.say('a', { t: 'remove', seat: ravi });
+    expect(room.views.get('a')!.state.out).toEqual([]);
+    room.drop('c');
+    expect(room.last('a', 'link')).toMatchObject({ seat: mina, link: 'cover', host: asha });
+    // Only the one who runs the room may, and only somebody at this table.
+    room.say('b', { t: 'remove', seat: mina });
+    room.say('a', { t: 'remove', seat: 99 });
+    room.say('a', { t: 'remove', seat: asha });
+    expect(room.views.get('a')!.state.out).toEqual([]);
+
+    room.say('a', { t: 'remove', seat: mina });
+    expect(room.views.get('a')!.state.out).toEqual([mina]);
+    expect(room.views.get('b')!.state.out).toEqual([mina]);
+    // Asked twice, it is done once.
+    room.say('a', { t: 'remove', seat: mina });
+    expect(room.views.get('a')!.log.filter((a) => a.type === 'leave')).toHaveLength(1);
+    // They cannot come back into this game.
+    room.hello('c2', 3, 'Mina');
+    expect(room.got('c2', 'start')).toHaveLength(0);
+
+    // The two who are left play on to the end, and the one taken out has a game they did not win.
+    room.play(['a', 'b']);
+    expect(room.views.get('a')!.state.phase).toBe('over');
+    const [{ played }] = room.effect('result');
+    expect(played).toMatchObject({ family: 'ludo', who: 'friends', table: '3' });
+    expect(played.players.find((p) => p.pid === pid(3))).toEqual({ pid: pid(3), name: 'Mina', won: false, quit: false });
+    expect(played.players.filter((p) => p.won)).toHaveLength(1);
+  });
+
+  it('hands the right to take a player out to the next person when the one who ran the room goes', () => {
+    const room = new Room({ kind: 'room', code: '123456' });
+    room.hello('a', 1, 'Asha');
+    room.hello('b', 2, 'Ravi');
+    room.hello('c', 3, 'Mina');
+    room.say('a', { t: 'set', settings: { mode: 'rush', count: 3, teams: false, level: 'pro' } });
+    room.say('a', { t: 'start' });
+    const seats = room.views.get('b')!.start.seats;
+    const [asha, ravi] = ['Asha', 'Ravi'].map((name) => seats.find((s) => s.name === name)!.seat);
+    room.drop('a');
+    expect(room.last('b', 'link')).toMatchObject({ seat: asha, link: 'cover', host: ravi });
+    room.say('b', { t: 'remove', seat: asha });
+    expect(room.views.get('b')!.state.out).toEqual([asha]);
+  });
+
+  it('counts a game for the records of the friends in it, and not a game one person played with computer players', () => {
+    const alone = new Room({ kind: 'room', code: '123456' });
+    alone.hello('a', 1);
+    alone.say('a', { t: 'set', settings: { mode: 'rush', count: 2, teams: false, level: 'easy' } });
+    alone.say('a', { t: 'start' });
+    alone.play(['a']);
+    expect(alone.views.get('a')!.state.phase).toBe('over');
+    expect(alone.effect('result')).toHaveLength(0);
+
+    const teams = new Room({ kind: 'room', code: '123456' });
+    teams.hello('a', 1, 'Asha');
+    teams.hello('b', 2, 'Ravi');
+    teams.say('a', { t: 'set', settings: { mode: 'rush', count: 4, teams: true, level: 'easy' } });
+    teams.say('a', { t: 'start' });
+    teams.play(['a', 'b']);
+    expect(teams.views.get('a')!.state.phase).toBe('over');
+    const [{ played, tell }] = teams.effect('result');
+    // Four seats, two of them computer players: a game in teams, whatever its size.
+    expect(played).toMatchObject({ family: 'ludo', who: 'friends', table: 'teams' });
+    expect(played.players.map((p) => p.pid)).toEqual([pid(1), pid(2)]);
+    expect(tell).toEqual({ [pid(1)]: 'a', [pid(2)]: 'b' });
+  });
+
   it('leaves the room to the one who ran it, even if their connection dropped during the game', () => {
     const room = new Room({ kind: 'room', code: '123456' });
     room.hello('a', 1, 'Asha');
@@ -360,11 +440,17 @@ describe('a table of strangers', () => {
     const state = room.views.get('a')!.state;
     expect(state.phase).toBe('over');
     expect(await diceHold(room, 'a')).toBe(true);
-    const [result] = room.effect('result');
-    expect(result.board).toBe('duel');
-    expect(result.game).toBe(room.views.get('a')!.start.commit.slice(0, 24));
-    expect(result.players.find((p) => p.won)?.pid).toBe(state.winners[0] === 0 ? pid(1) : pid(2));
-    expect(result.players).toHaveLength(2);
+    const [{ played, tell }] = room.effect('result');
+    expect(played).toMatchObject({ family: 'ludo', who: 'anyone', table: '2' });
+    expect(played.game).toBe(room.views.get('a')!.start.commit.slice(0, 24));
+    expect(played.players.find((p) => p.won)?.pid).toBe(state.winners[0] === 0 ? pid(1) : pid(2));
+    expect(played.players.map((p) => [p.name, p.quit])).toEqual([
+      ['Asha', false],
+      ['Ravi', false],
+    ]);
+    expect(tell).toEqual({ [pid(1)]: 'a', [pid(2)]: 'b' });
+    // Strangers are told nothing about who runs anything: nobody does.
+    expect(start.host).toBeUndefined();
     // The table has done its work.
     expect([...room.closed.keys()].sort()).toEqual(['a', 'b']);
     expect(room.table.snapshot()).toBeNull();
@@ -417,10 +503,13 @@ describe('a table of strangers', () => {
     const state = room.views.get('a')!.state;
     expect(state.out).toEqual([2]);
     expect(state.winners).toEqual([0]);
-    expect(room.effect('result')[0].players).toEqual([
-      { pid: pid(1), conn: 'a', won: true },
-      { pid: pid(2), conn: '', won: false },
+    const [{ played, tell }] = room.effect('result');
+    // The one who walked out has it counted against them, where nobody sees it.
+    expect(played.players).toEqual([
+      { pid: pid(1), name: 'P1', won: true, quit: false },
+      { pid: pid(2), name: 'P2', won: false, quit: true },
     ]);
+    expect(tell).toEqual({ [pid(1)]: 'a' });
   });
 
   it('waits for a player whose connection dropped, and lets them back in', () => {
@@ -451,7 +540,7 @@ describe('a table of strangers', () => {
     room.now += TIMING.graceMs;
     room.say('a', { t: 'tick' });
     expect(room.views.get('a')!.state.out).toEqual([2]);
-    expect(room.effect('result')[0].players.find((p) => p.won)?.pid).toBe(pid(1));
+    expect(room.effect('result')[0].played.players.find((p) => p.won)?.pid).toBe(pid(1));
     // Coming back after that finds nothing.
     room.reborn();
     room.hello('b2', 2);
@@ -514,7 +603,7 @@ describe('a table of strangers', () => {
     room.now = wake.at;
     room.take(room.table.alarm(room.now));
     const [result] = room.effect('result');
-    expect(result.players.map((p) => p.won)).toEqual([false, false]);
+    expect(result.played.players.map((p) => p.won)).toEqual([false, false]);
     expect(room.table.snapshot()).toBeNull();
   });
 
@@ -590,6 +679,8 @@ describe('the room of a saved group', () => {
     expect(score[pid(1)][1] - 2 + score[pid(2)][1]).toBeLessThanOrEqual(1);
     const kept = room.effect('groupSave').at(-1)!.group;
     expect(kept.score).toEqual(score);
+    // The group's own score is one thing; each player's record is another, and gets the game too.
+    expect(room.effect('result')[0].played).toMatchObject({ who: 'friends', table: '3' });
     // A member is known by the name they last came in with.
     expect(kept.members[1].name).toBe('Ravindra');
     expect(room.effect('groupResult')).toHaveLength(0);

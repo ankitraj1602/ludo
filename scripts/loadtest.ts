@@ -165,7 +165,7 @@ class Phone {
         else this.timer = setTimeout(() => this.finish('played'), 4000);
         return;
       }
-      case 'record':
+      case 'stats':
         return this.finish('played');
       case 'alone':
         return this.finish('alone');
@@ -265,8 +265,11 @@ interface Work {
 }
 /** A duel: matchmaking is asked once for each phone and told once that the table has closed, and notes the table opening and closing; the table is stored at the start and removed at the end; two records. */
 const DUEL: Work = { calls: 3, rows: 4, databaseRows: 2 };
-/** A room: the group's own room is told of the start and of the result, and each time writes the group and the day it would lapse. */
-const ROOM: Work = { calls: 2, rows: 9, databaseRows: 0 };
+/**
+ * A room: the group's own room is told of the start and of the result, and each time writes the group and the day it
+ * would lapse; two records, and one row for the two friends between them (the first time they meet, one more for its index).
+ */
+const ROOM: Work = { calls: 2, rows: 9, databaseRows: 3 };
 /** A game here is over in seconds. Real ones last about this long, and the table is stored once for every minute of it. */
 const GAME_MINUTES = 8;
 /** How long the server works on one message. Cloudflare's own example figure; its dashboard has the real one. */

@@ -82,7 +82,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (where === 'health' && which === undefined) return Response.json({ ok: true, protocol: PROTOCOL });
   if (where === 'report' && which === undefined) return report(request, env);
   if (where === 'privacy' && which === undefined) return privacyPage(env);
-  if ((where === 'forget' || where === 'move') && extra === undefined) return player(request, env, where, which);
+  if ((where === 'record' || where === 'forget' || where === 'move') && extra === undefined) return player(request, env, where, which);
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
     return new Response('This address is for the game.\n', { status: 426 });
   if (extra !== undefined) return refuse('gone');

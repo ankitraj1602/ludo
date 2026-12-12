@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { findGroup, type GroupWire, gamesOf, groups, keepGroup, MAX_GROUPS, parseGroup, removeGroup, standings } from './groups';
 import { identify, playerId, playerKey } from './player';
-import { EMPTY, finished, noteFinish, noteStart, setTally, started, tallyOf } from './stats';
+import { EMPTY, finished, noteFinish, noteStart, started, tallyOf } from './stats';
 
 const B = 'bbbbbbbbbbbbbbbb';
 const C = 'cccccccccccccccc';
@@ -157,22 +157,12 @@ describe("the player's own record", () => {
     expect(t.wins).toBe(1);
   });
 
-  it('keeps each kind of game apart on the phone', () => {
-    noteStart('duel');
-    noteFinish('duel', true);
+  it('keeps the games against the computer on the phone', () => {
+    expect(tallyOf('computer')).toEqual(EMPTY);
+    noteStart('computer');
+    noteFinish('computer', true);
     noteStart('computer');
     noteFinish('computer', false);
-    expect(tallyOf('duel')).toMatchObject({ games: 1, wins: 1 });
-    expect(tallyOf('computer')).toMatchObject({ games: 1, wins: 0 });
-    expect(tallyOf('table')).toEqual(EMPTY);
-  });
-
-  it("takes the server's count for a game with strangers when it arrives", () => {
-    noteStart('duel');
-    setTally('duel', { games: 9, wins: 4, streak: 2, best: 3 });
-    expect(tallyOf('duel')).toEqual({ games: 9, wins: 4, streak: 2, best: 3, open: false });
-    // The game it was sent for is over, so the ending is not counted again.
-    noteFinish('duel', true);
-    expect(tallyOf('duel').wins).toBe(4);
+    expect(tallyOf('computer')).toMatchObject({ games: 2, wins: 1, streak: 0, best: 1 });
   });
 });

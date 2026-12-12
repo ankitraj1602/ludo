@@ -30,9 +30,10 @@ import { Link, SERVER } from '../net/link';
 import { type GameOnShow, type Host, Online, type Problem, type Started, type Waiting } from '../online/client';
 import { onBackButton } from '../platform';
 import { identify, playerId, playerKey, playerName } from '../player';
+import { myRecord } from '../record';
 import { botSeat, type SeatInfo, Session, type SessionOptions } from '../session';
-import { type Board, noteFinish, noteStart } from '../stats';
-import { type ClientMsg, CODE_LENGTH, cleanCode, type LobbyInfo } from '../table/protocol';
+import { noteFinish, noteStart } from '../stats';
+import { type ClientMsg, CODE_LENGTH, cleanCode, type Family, type LobbyInfo } from '../table/protocol';
 import { sfx } from '../view/audio';
 import type { BoardView } from '../view/scene';
 import { type Child, h } from './dom';
@@ -49,6 +50,8 @@ import { button, flash, myName } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
+/** A computer player that takes over from somebody who had to go plays as well as an ordinary person. */
+const STAND_IN_LEVEL: Level = 'pro';
 const TABS: [Tab, string][] = [
   ['play', '🎲'],
   ['medals', '🏅'],
@@ -68,8 +71,8 @@ export class App implements Shell, Host {
   private again: (() => void) | null = null;
   private verifyNode: HTMLElement | null = null;
   private finalState: AnyState | null = null;
-  /** Which of the player's own records the game under way counts for. */
-  private board: Board | null = null;
+  /** On the result card of a game against people: the line that says how the record stands, once the server has counted the game. */
+  private recordLine: { node: HTMLElement; family: Family; friend: string | null } | null = null;
   /** The saved group the game under way is played in, and where its scores show on the result card. */
   private group: Group | null = null;
   private scoreNode: HTMLElement | null = null;
@@ -290,6 +293,7 @@ export class App implements Shell, Host {
       onLeave: () => this.confirmLeave(),
       onEmote: o.role === 'local' ? undefined : (emoji) => this.session?.sendEmote(emoji),
       onBot: (id) => this.profile(id, () => this.dismiss(), true),
+      onPerson: (seat) => this.person(seat),
       onSpeed: (fast) => {
         this.view.speed = fast ? 2 : 1;
       },
@@ -315,12 +319,16 @@ export class App implements Shell, Host {
   }
 
   private confirmLeave(): void {
-    const online = this.session && this.net.active && !this.session.over;
+    const session = this.session;
+    const online = session && this.net.active && !session.over;
     // Among strangers the seat is given up. Among friends a computer player keeps it warm.
     const note = !online ? null : this.net.strangers ? m.game.leaveStrangers : m.game.leaveFriends;
+    // Several people on one phone: one of them can go without the game ending for the others.
+    const several = !!session && !online && !session.over && session.here().length > 1;
     this.dialog(
       h('h2', {}, m.game.leaveTitle),
       note ? h('p', { class: 'fine' }, note) : null,
+      several ? button(m.game.someoneGoes, () => this.whoGoes()) : null,
       h(
         'div',
         { class: 'row' },
@@ -330,12 +338,72 @@ export class App implements Shell, Host {
     );
   }
 
+  /** A game on one phone: which of the people is going. */
+  private whoGoes(): void {
+    const people = this.session?.here() ?? [];
+    this.dialog(
+      h('h2', {}, m.game.whoGoes),
+      ...people.map((info) => button(info.name, () => this.howGoes(info))),
+      button(m.back, () => this.dismiss(), 'ghost'),
+    );
+  }
+
+  /** A game on one phone: the others play on without them, or a computer player takes their seat. */
+  private howGoes(info: SeatInfo): void {
+    const session = this.session;
+    if (!session) return;
+    const done = (went: boolean) => {
+      this.dismiss();
+      if (!went) this.flash(m.online.gameOver);
+    };
+    // A computer player nobody at the table is playing against yet.
+    const seated = session.seats.map((s) => s.bot);
+    const standIn = BOT_IDS.find((id) => !seated.includes(id)) ?? BOT_IDS[0];
+    this.dialog(
+      h('h2', {}, m.game.howGoes(info.name)),
+      button(m.game.takeOut, () => done(session.takeOut(info.seat)), 'primary'),
+      h('p', { class: 'fine' }, m.game.takeOutNote),
+      button(m.game.computerPlays, () => done(session.handOver(info.seat, standIn, STAND_IN_LEVEL))),
+      button(m.back, () => this.dismiss(), 'ghost'),
+    );
+  }
+
+  /**
+   * The player tapped somebody else's picture. Whoever runs a room of friends
+   * may take a player who is away out of the game; for anybody else, and for
+   * a player who is here, there is nothing to do.
+   */
+  private person(seat: number): void {
+    const session = this.session;
+    const info = session?.seats.find((s) => s.seat === seat);
+    if (!session || !info || session.over || this.net.strangers || !this.net.active) return;
+    if (session.host !== session.viewSeat || info.link !== 'cover') return;
+    this.dialog(
+      h('h2', {}, m.game.removeTitle(info.name)),
+      h('p', { class: 'fine' }, m.game.removeText),
+      h(
+        'div',
+        { class: 'row' },
+        button(m.game.stay, () => this.dismiss(), 'ghost'),
+        button(
+          m.game.remove,
+          () => {
+            this.dismiss();
+            this.net.send({ t: 'remove', seat });
+          },
+          'primary',
+        ),
+      ),
+    );
+  }
+
   /** Put the game on show away. The table, if there is one, stays connected. */
   private dropSession(): void {
     this.session?.dispose();
     this.session = null;
     this.rematch = this.again = null;
-    this.board = this.group = null;
+    this.group = null;
+    this.recordLine = null;
     this.verifyNode = this.finalState = this.scoreNode = null;
     this.hud.clear();
     this.view.speed = 1;
@@ -358,7 +426,7 @@ export class App implements Shell, Host {
     // Each way of playing has its own record. A game on one phone with several people on it has none.
     const rivals = session.seats.filter((s) => s.kind === 'bot' && s.bot && (isSnakes(state) || !sameTeam(state, s.seat, viewSeat)));
     // Medals and the record against the computer are for Ludo, where a win is earned. Snakes & Ladders is all luck.
-    if (!isSnakes(state) && role === 'local' && session.seats.filter((s) => s.kind === 'human').length === 1) {
+    if (!isSnakes(state) && role === 'local' && session.people === 1) {
       noteGame(
         rivals.map((s) => ({ id: s.bot!, level: s.level ?? 'pro', won: state.winners.includes(s.seat) })),
         won,
@@ -366,10 +434,16 @@ export class App implements Shell, Host {
       noteStart('computer');
       noteFinish('computer', won);
     }
-    if (this.board) {
-      // A game with strangers was counted when it began. The server's own count follows and takes this one's place.
-      noteFinish(this.board, won);
-      this.board = null;
+    // A game against people on other phones is counted by the server, which says so in a moment (see `counted`).
+    const others = session.seats.filter((s) => s.kind === 'human' && s.owner === 'remote');
+    let record: HTMLElement | null = null;
+    if (role === 'online' && others.length) {
+      record = h('p', { class: 'fine record' });
+      // With one friend, what matters is the two of them. With more, or with strangers, the player's own count.
+      const friend = others.length === 1 ? (others[0].pid ?? null) : null;
+      this.recordLine = { node: record, family: isSnakes(state) ? 'snakes' : 'ludo', friend };
+      // The server is often quicker with its count than the phone is with showing the last move.
+      if (!myRecord().stale) this.counted();
     }
     let scores: HTMLElement | null = null;
     if (this.group) {
@@ -384,7 +458,7 @@ export class App implements Shell, Host {
     else if (this.rematch) actions.push(button(m.game.rematch, () => this.rematch?.(), 'primary'));
     this.hud.result(
       state,
-      [lastWord(rivals, state.winners[0], won), scores, diceReport(session.seats, session.rolls), verify].filter(
+      [lastWord(rivals, state.winners[0], won), record, scores, diceReport(session.seats, session.rolls), verify].filter(
         (node): node is HTMLElement => !!node,
       ),
       actions,
@@ -444,12 +518,12 @@ export class App implements Shell, Host {
     // What this phone saw of the game before it lost the connection still counts for the dice report.
     const rolls = start.resumed ? this.session?.rolls : undefined;
     this.group = start.group;
-    this.board = start.board;
     if (start.board) {
       const format = start.board;
       this.again = () => this.anyone(format);
     }
-    this.begin({ role: 'online', seats: start.seats, state: start.state, viewSeat: start.you, link: start.link, rolls });
+    const { seats, state, you: viewSeat, link, host } = start;
+    this.begin({ role: 'online', seats, state, viewSeat, link, rolls, host });
     this.hud.banner(null);
     return this.session!;
   }
@@ -470,6 +544,20 @@ export class App implements Shell, Host {
 
   revealed(): void {
     void this.tryVerify();
+  }
+
+  counted(): void {
+    const line = this.recordLine;
+    if (!line) return;
+    const record = myRecord();
+    const friend = line.friend ? record.friends.find((x) => x.pid === line.friend) : undefined;
+    if (friend) {
+      const [, mine, theirs] = friend[line.family];
+      line.node.textContent = m.game.versus(friend.name, mine, theirs);
+    } else {
+      const { played, won } = record[line.family];
+      line.node.textContent = m.game.tally(played, won);
+    }
   }
 
   /** Nobody else came. A game against computer players needs no server, and counts as one. */

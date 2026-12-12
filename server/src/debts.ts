@@ -9,12 +9,12 @@
 // and whoever writes it down ignores a game it has already counted. Without
 // that, a write that did happen but was not heard to happen would count twice.
 
-import type { FormatId } from '../../src/matchmaking/protocol';
 import type { GroupWire } from '../../src/table/protocol';
+import type { Played } from '../../src/table/table';
 
 export type Debt =
-  /** A game with strangers, for the players' records. `at` is when it ended. */
-  | { type: 'result'; game: string; board: FormatId; at: number; players: { pid: string; won: boolean }[] }
+  /** A game between people, for their records. `at` is when it ended. */
+  | ({ type: 'result'; at: number } & Played)
   /** A game among friends, for their group's scoreboard. */
   | { type: 'groupResult'; game: string; group: GroupWire; played: string[]; winners: string[] };
 

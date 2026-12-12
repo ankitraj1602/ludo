@@ -306,6 +306,36 @@ body {
   color: var(--mute);
   text-align: center;
 }
+/* A record broken down: one line for each thing counted, its name on the left and its numbers on the right. */
+.tally {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: rgba(28, 33, 76, 0.78);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.tally-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.tally-row + .tally-row {
+  border-top: 1px solid var(--line);
+}
+.tally-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tally-row b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
 /* A saved group of friends: the row opens their room, the cup beside it their scores. */
 .group-card {
   display: flex;
@@ -957,6 +987,17 @@ select.input option {
   color: #fff;
   font-weight: 900;
   font-size: 19px;
+}
+/* The picture of somebody on another phone takes taps too. */
+.avatar.person {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 900;
+  font-size: 19px;
+  cursor: pointer;
+  pointer-events: auto;
 }
 /* A bot's picture opens its profile. Only the picture takes taps, so the board under the panel stays reachable. */
 .avatar.bot {

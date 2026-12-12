@@ -63,7 +63,9 @@ export function unpack(data: unknown): boolean {
     if (items[name]) store.set(name, items[name]);
     else store.remove(name);
   }
-  // A game the old player of this phone was in is not this player's to go back to.
+  // A game the old player of this phone was in is not this player's to go back to, and the copy of the
+  // server's record that was here is not this player's record: theirs is asked for.
   store.remove('live');
+  store.remove('record');
   return true;
 }

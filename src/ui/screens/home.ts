@@ -4,10 +4,12 @@ import { LEVEL_IDS } from '../../ai/bots';
 import { BOT_IDS, CAST } from '../../ai/cast';
 import { groups } from '../../groups';
 import { m } from '../../i18n';
-import { FORMATS, type FormatId } from '../../matchmaking/protocol';
-import { PRIVACY_URL } from '../../net/data';
+import { fetchRecord, PRIVACY_URL } from '../../net/data';
 import { SERVER } from '../../net/link';
+import { playerKey } from '../../player';
+import { myRecord, setRecord, share, wanted } from '../../record';
 import { tallyOf } from '../../stats';
+import { type Cell, type FriendRecord, TABLE_KEYS, type Versus } from '../../table/protocol';
 import { sfx } from '../../view/audio';
 import { type Child, h } from '../dom';
 import { beatenAt } from '../records';
@@ -72,10 +74,29 @@ export function medalsScreen(app: Shell): void {
 export function meScreen(app: Shell): void {
   const medals = BOT_IDS.reduce((sum, id) => sum + beatenAt(id).length, 0);
   const computer = tallyOf('computer');
-  const online = (Object.keys(FORMATS) as FormatId[]).map((format) => tallyOf(format));
-  const total = (pick: (tally: (typeof online)[number]) => number) => online.reduce((sum, tally) => sum + pick(tally), 0);
+  const { ludo, snakes, friends } = myRecord();
   const stat = (icon: string, value: string | number, label: string) =>
     h('div', { class: 'stat' }, h('span', { class: 'pic' }, icon), h('b', {}, String(value)), h('span', {}, label));
+  /** One line of a breakdown: what it is of, and how many were played and won. */
+  const line = (label: string, [played, won]: Cell) =>
+    played > 0 && h('div', { class: 'tally-row' }, h('span', {}, label), h('b', {}, m.me.line(played, won)));
+  /** A friend in one of the two games: the game's picture, their name, the games together and who won how many. */
+  const friendRow = (picture: string, friend: FriendRecord, [together, mine, theirs]: Versus) =>
+    together > 0 &&
+    h(
+      'div',
+      { class: 'tally-row' },
+      h('span', {}, `${picture} ${friend.name}`),
+      h('b', {}, `${m.me.together(together)}   ${m.me.score(mine, theirs)}`),
+    );
+  // The server keeps this record. If the copy here may be behind, it is asked for, and the page drawn again with it.
+  if (SERVER && wanted()) {
+    void fetchRecord(playerKey()).then((fetched) => {
+      if (typeof fetched === 'string') return;
+      setRecord(fetched);
+      if (document.querySelector('.tab-me')) app.me();
+    });
+  }
   const saved = groups();
   const again = () => app.me();
 
@@ -115,22 +136,35 @@ export function meScreen(app: Shell): void {
         stat('🔥', computer.best, m.me.streak),
         stat('🏅', `${medals}/${BOT_IDS.length * LEVEL_IDS.length}`, m.me.medals),
       ),
-      h('label', {}, m.me.anyone),
+      h('label', {}, m.me.people),
       h(
         'div',
         { class: 'stats' },
-        stat(
-          '🎲',
-          total((tally) => tally.games),
-          m.me.games,
-        ),
-        stat(
-          '🏆',
-          total((tally) => tally.wins),
-          m.me.wins,
-        ),
-        stat('🔥', Math.max(...online.map((tally) => tally.best)), m.me.streak),
+        stat('🎲', ludo.played, m.me.games),
+        stat('🏆', ludo.won, m.me.wins),
+        stat('📈', m.me.percent(share([ludo.played, ludo.won])), m.me.share),
+        stat('🔥', ludo.streak, m.me.streak),
       ),
+      ludo.played > 0 &&
+        h(
+          'div',
+          { class: 'tally' },
+          h('div', { class: 'tally-row' }, h('span', {}, m.me.lost), h('b', {}, String(ludo.played - ludo.won))),
+          h('div', { class: 'tally-row' }, h('span', {}, m.me.best), h('b', {}, String(ludo.best))),
+          line(m.me.anyone, ludo.anyone),
+          line(m.me.withFriends, ludo.friends),
+          ...TABLE_KEYS.map((key) => line(m.me.tables[key], ludo.table[key])),
+        ),
+      snakes.played > 0 && h('label', {}, m.me.snakes),
+      snakes.played > 0 && h('div', { class: 'stats' }, stat('🎲', snakes.played, m.me.games), stat('🏆', snakes.won, m.me.wins)),
+      h('label', {}, m.me.rivals),
+      friends.length
+        ? h(
+            'div',
+            { class: 'tally' },
+            ...friends.flatMap((friend) => [friendRow('🎲', friend, friend.ludo), friendRow('🐍', friend, friend.snakes)]),
+          )
+        : h('p', { class: 'fine left' }, m.me.noRivals),
       h('label', {}, m.me.friends),
       saved.length
         ? h('div', { class: 'group' }, ...saved.map((group) => groupCard(app, group, again)))

@@ -24,8 +24,8 @@ import { type Group, keepGroup, parseGroup } from '../groups';
 import { m } from '../i18n';
 import { type FormatId, isFormat, isId } from '../matchmaking/protocol';
 import type { Ended, Who, Wire } from '../net/link';
+import { noteCounted, noteGameOn } from '../record';
 import type { SeatInfo } from '../session';
-import { noteStart, setTally } from '../stats';
 import { load, save } from '../storage';
 import { type ClientMsg, cleanName, type LobbyInfo, ROOM_BOTS, type ServerMsg, type StartMsg } from '../table/protocol';
 
@@ -59,8 +59,10 @@ export interface Started {
   resumed: boolean;
   /** A game among friends: the saved group it counts for, as this phone keeps it. */
   group: Group | null;
-  /** A game with strangers: which of the player's records it counts for. */
+  /** A game with strangers: its format, for finding another like it afterwards. */
   board: FormatId | null;
+  /** A game among friends: the seat of whoever runs the room. */
+  host: number | null;
 }
 
 /** Whoever shows the player what is going on. */
@@ -81,6 +83,8 @@ export interface Host {
   scores(group: Group): void;
   /** The game is over and the server has shown the seed its dice came from (see `dice`). */
   revealed(): void;
+  /** The server has counted the game: the player's record is up to date (see record.ts). */
+  counted(): void;
   /** Nobody else came to a game with anyone: it is played against computer players, on this phone. */
   alone(format: FormatId): void;
   failed(problem: Problem): void;
@@ -359,9 +363,9 @@ export class Online {
         if (group?.members.some((member) => member.pid === this.deps.me())) this.host.scores(keepGroup(group));
         return;
       }
-      case 'record':
-        if (isFormat(msg.board)) setTally(msg.board, msg.tally);
-        return;
+      case 'stats':
+        if (msg.family === 'ludo' || msg.family === 'snakes') noteCounted(msg.family, msg.standing, msg.friends);
+        return this.host.counted();
       case 'alone': {
         if (mode?.kind !== 'anyone') return;
         this.leave();
@@ -442,9 +446,11 @@ export class Online {
     const parsed = parseGroup(msg.group);
     const group = parsed?.members.some((member) => member.pid === this.deps.me()) ? keepGroup(parsed, false) : null;
     const board = isFormat(msg.board) ? msg.board : null;
-    // It counts from now, whoever leaves and however it ends.
-    if (board && !resumed) noteStart(board);
-    this.game = this.host.started({ link, state: msg.state, you: msg.you, seats: seatsOf(msg), resumed, group, board });
+    const seats = seatsOf(msg);
+    // The server will count this game if it is against people. Until it says how, this phone's copy of the record is behind.
+    if (seats.some((seat) => seat.owner === 'remote')) noteGameOn();
+    const host = Number.isInteger(msg.host) ? Number(msg.host) : null;
+    this.game = this.host.started({ link, state: msg.state, you: msg.you, seats, resumed, group, board, host });
     this.recovering = this.resuming = false;
     if (this.at && this.mode) save(LIVE, { at: this.at, mode: this.mode, time: Date.now() } satisfies Live);
   }

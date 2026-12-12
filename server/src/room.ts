@@ -25,12 +25,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import { newId } from '../../src/matchmaking/protocol';
-import { CLOSE, type GroupWire, PING, PONG, type ServerMsg, type Tally } from '../../src/table/protocol';
+import { CLOSE, type GroupWire, PING, PONG, type ServerMsg } from '../../src/table/protocol';
 import { type Deps, dropMember, type Effect, type Output, recordGame, type Snapshot, Table, upsertGroup } from '../../src/table/table';
 import { type Debt, Debts } from './debts';
 import { Meter } from './guard';
 import { failure, log } from './log';
 import { GONE_MS, KEEP_MS } from './player';
+import { type Counted, writeGame } from './records';
 import { type Env, matchmakerOf, PASS_HEADER, type Pass } from './shared';
 
 /** What rides along with each connection while the object sleeps. */
@@ -72,21 +73,6 @@ const deps: Deps = {
 };
 
 const attached = (ws: WebSocket): Attachment => (ws.deserializeAttachment() as Attachment | null) ?? { id: '' };
-
-// A game already counted in a record (`last`) changes nothing and returns no row. Nor does the game of
-// a player who has just had their data deleted: it was still on when they asked, and is not written back.
-const UPSERT = `
-  INSERT INTO records (pid, board, games, wins, streak, best, updated, last)
-  SELECT ?1, ?2, 1, ?3, ?3, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE pid = ?1)
-  ON CONFLICT (pid, board) DO UPDATE SET
-    games = games + 1,
-    wins = wins + ?3,
-    streak = CASE WHEN ?3 = 1 THEN streak + 1 ELSE 0 END,
-    best = MAX(best, CASE WHEN ?3 = 1 THEN streak + 1 ELSE 0 END),
-    updated = ?4,
-    last = ?5
-  WHERE last IS NOT ?5
-  RETURNING games, wins, streak, best`;
 
 export class TableRoom extends DurableObject<Env> {
   private table: Table | null = null;
@@ -208,13 +194,11 @@ export class TableRoom extends DurableObject<Env> {
         await matchmakerOf(this.env, effect.format, effect.lobby).close(effect.format, effect.lobby);
         break;
       case 'result': {
-        const { type, game, board } = effect;
-        const players = effect.players.map(({ pid, won }) => ({ pid, won }));
-        const tallies = await this.record({ type, game, board, at: Date.now(), players });
-        effect.players.forEach((p, i) => {
-          const tally = tallies?.[i];
-          if (p.conn && tally) send(p.conn, { t: 'record', board, tally });
-        });
+        const counted = await this.record({ type: 'result', at: Date.now(), ...effect.played });
+        for (const [pid, conn] of Object.entries(effect.tell)) {
+          const mine = counted?.get(pid);
+          if (mine) send(conn, { t: 'stats', ...mine });
+        }
         break;
       }
     }
@@ -225,7 +209,7 @@ export class TableRoom extends DurableObject<Env> {
    * if it still fails it is put aside to be tried later (see debts.ts): the
    * game is over either way, and its players are not kept waiting.
    */
-  private async record(debt: Debt): Promise<(Tally | undefined)[] | null> {
+  private async record(debt: Debt): Promise<Map<string, Counted> | null> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.pay(debt);
@@ -243,15 +227,9 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** Write a finished game down, once. Throws if it could not be written. */
-  private async pay(debt: Debt): Promise<(Tally | undefined)[] | null> {
-    if (debt.type === 'result') {
-      // One write for the whole table, whatever its size.
-      const upsert = this.env.DB.prepare(UPSERT);
-      const results = await this.env.DB.batch<Tally>(
-        debt.players.map((p) => upsert.bind(p.pid, debt.board, p.won ? 1 : 0, debt.at, debt.game)),
-      );
-      return debt.players.map((_, i) => results[i]?.results?.[0]);
-    }
+  private async pay(debt: Debt): Promise<Map<string, Counted> | null> {
+    // One write for the whole table, whatever its size.
+    if (debt.type === 'result') return writeGame(this.env.DB, debt, debt.at);
     // What comes back from another object has lost the exact type it had; it is the group all the same.
     const group = (await this.groupRoom(debt.group.id).groupRecord(
       debt.group,

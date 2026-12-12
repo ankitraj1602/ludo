@@ -30,6 +30,8 @@ export interface HudHandlers {
   onEmote?: (emoji: string) => void;
   /** The player tapped a bot's picture. */
   onBot?: (bot: BotId) => void;
+  /** The player tapped another person's picture. */
+  onPerson?: (seat: number) => void;
   onSpeed: (fast: boolean) => void;
 }
 
@@ -66,6 +68,8 @@ export class Hud {
   /** Rows of panels above the board, and whether the emote bar is shown below it. */
   private rowsAbove = 1;
   private hasEmotes = false;
+  private handlers: HudHandlers | null = null;
+  private viewSeat = 0;
 
   constructor(private root: HTMLElement) {}
 
@@ -76,6 +80,8 @@ export class Hud {
     this.toWin = isSnakes(state) ? 0 : state.rules.tokensToWin;
     this.rowsAbove = arms === 6 ? 2 : 1;
     this.hasEmotes = !!handlers.onEmote;
+    this.handlers = handlers;
+    this.viewSeat = viewSeat;
     this.panels.clear();
     this.toasts.replaceChildren();
     const nodes: HTMLElement[] = [];
@@ -158,7 +164,12 @@ export class Hud {
 
   private avatar(info: SeatInfo, handlers: HudHandlers): HTMLElement {
     const bot = info.kind === 'bot' ? info.bot : undefined;
-    if (!bot) return h('div', { class: 'avatar' }, info.name.slice(0, 1).toUpperCase());
+    if (!bot) {
+      const letter = info.name.slice(0, 1).toUpperCase();
+      // Somebody on another phone can be tapped: whoever runs a room may have something to do about them.
+      if (info.owner !== 'remote' || !handlers.onPerson) return h('div', { class: 'avatar' }, letter);
+      return h('button', { class: 'avatar person', title: info.name, onclick: () => handlers.onPerson?.(info.seat) }, letter);
+    }
     return h(
       'button',
       {
@@ -245,7 +256,16 @@ export class Hud {
     panel.sub.textContent = m.hud.left;
     panel.chance.textContent = '';
     this.setHint(panel, '');
-    panel.root.append(h('span', { class: 'left-stamp' }, '🚪 LEFT'));
+    panel.root.append(h('span', { class: 'left-stamp' }, m.hud.leftStamp));
+  }
+
+  /** A seat has changed hands: a computer player has taken over from a person. The panel is drawn for who has it now. */
+  reseat(info: SeatInfo, state: AnyState): void {
+    const panel = this.panels.get(info.seat);
+    if (!panel || !this.handlers) return;
+    panel.root.firstElementChild?.replaceWith(this.avatar(info, this.handlers));
+    panel.about = this.subtitle(info, state, this.viewSeat);
+    panel.sub.textContent = panel.about;
   }
 
   /** Show whether a person's phone is connected: fine, lost and expected back, or gone with a bot playing for them. */

@@ -12,7 +12,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Action } from '../src/engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../src/engine/play';
 import { verifyGame } from '../src/fair';
-import { type ClientMsg, PID_LENGTH, PING, PONG, PROTOCOL, pidText, type ServerMsg, type StartMsg } from '../src/table/protocol';
+import {
+  type ClientMsg,
+  type FriendRecord,
+  PID_LENGTH,
+  PING,
+  PONG,
+  PROTOCOL,
+  pidText,
+  type ServerMsg,
+  type Standing,
+  type StartMsg,
+} from '../src/table/protocol';
 import { TIMING } from '../src/table/table';
 
 const SERVER = (process.argv[2] ?? 'ws://localhost:8787').replace(/\/+$/, '');
@@ -209,6 +220,25 @@ async function main(): Promise<void> {
       JSON.stringify(Object.values(final)),
     );
     check('the heartbeat was answered', asha.pongs === 1);
+    const [sa, sr] = [await asha.have('stats'), await ravi.have('stats')];
+    check(
+      'the game is in the record of each, as a game with friends at a table of four',
+      sa.family === 'ludo' &&
+        sa.standing.played === 1 &&
+        sa.standing.friends[0] === 1 &&
+        sa.standing.table['4'][0] === 1 &&
+        sr.standing.played === 1,
+      JSON.stringify(sa.standing),
+    );
+    const versus = sa.friends.find((f) => f.pid === ravi.pid);
+    check(
+      'and each is told how they stand against the other',
+      versus?.name === 'Ravi' &&
+        versus.ludo[0] === 1 &&
+        versus.ludo[1] === (sr.friends[0]?.ludo[2] ?? -1) &&
+        versus.ludo[1] + versus.ludo[2] <= 1,
+      JSON.stringify(versus),
+    );
     check('both are back in the room', asha.inbox.at(-1)?.t !== undefined && asha.closed === null && ravi.closed === null);
 
     // The same two, in the room of their group: no number needed, and the score carries on.
@@ -257,6 +287,27 @@ async function main(): Promise<void> {
     check('its dice check out on both phones', (await asha.diceHold()) && (await ravi.diceHold()));
     await sleep(300);
     check('and it is on the same scoreboard', asha.last('score')?.group.score[asha.pid]?.[0] === 3);
+    await sleep(300);
+    const mine = (await ask('record', { v: PROTOCOL, key: asha.key })).reply as {
+      ok?: boolean;
+      ludo?: Standing | null;
+      snakes?: Standing | null;
+      friends?: FriendRecord[];
+    };
+    check(
+      'her record, asked for, has two games of Ludo and one of Snakes & Ladders, and Ravi as a friend',
+      mine.ok === true &&
+        mine.ludo?.played === 2 &&
+        mine.ludo.table['4'][0] === 1 &&
+        mine.ludo.table['2'][0] === 1 &&
+        mine.snakes?.played === 1 &&
+        mine.friends?.length === 1 &&
+        mine.friends[0].pid === ravi.pid &&
+        mine.friends[0].ludo[0] === 2 &&
+        mine.friends[0].snakes[0] === 1,
+      JSON.stringify(mine),
+    );
+    check('a record is not given without a key', (await ask('record', { v: PROTOCOL, key: 'me' })).status === 400);
     asha.drop();
     ravi.drop();
 
@@ -289,12 +340,13 @@ async function main(): Promise<void> {
     await play([a, b]);
     check('the game was played to the end', a.state?.phase === 'over');
     check('the dice check out, also on the phone that came back', (await a.diceHold()) && (await b.diceHold()));
-    const [ra, rb] = [await a.have('record'), await b.have('record')];
+    const [ra, rb] = [await a.have('stats'), await b.have('stats')];
     check(
-      'both records were written',
-      ra.tally.games === 1 && rb.tally.games === 1 && ra.tally.wins + rb.tally.wins === 1,
-      `wins ${ra.tally.wins} and ${rb.tally.wins}`,
+      'both records were written, as a game with anyone at a table of two',
+      ra.standing.played === 1 && rb.standing.played === 1 && ra.standing.won + rb.standing.won === 1 && ra.standing.anyone[0] === 1,
+      `wins ${ra.standing.won} and ${rb.standing.won}`,
     );
+    check('strangers are not kept track of against each other', ra.friends.length === 0 && rb.friends.length === 0);
     await sleep(300);
     check('the table closes when the game is over', a.closed === 4000 && b.closed === 4000, `${a.closed} ${b.closed}`);
     await a.connect(first.at);
@@ -302,18 +354,56 @@ async function main(): Promise<void> {
     check('and there is nothing to come back to', true);
 
     // A second game: the record grows, and a win after a win is a run of wins.
-    const winner = ra.tally.wins ? a : b;
+    const winner = ra.standing.won ? a : b;
     const loser = winner === a ? b : a;
     await winner.connect('play/duel');
     await loser.connect('play/duel');
     await loser.next(['start']);
     loser.say({ t: 'bye' });
-    const again = await winner.next(['record']);
+    const again = (await winner.next(['stats'])).standing;
     check(
       'leaving hands the other the game, and the record counts it',
-      again.tally.games === 2 && again.tally.wins === 2 && again.tally.best === 2,
-      JSON.stringify(again.tally),
+      again.played === 2 && again.won === 2 && again.best === 2 && again.table['2'][1] === 2,
+      JSON.stringify(again),
     );
+    await sleep(300);
+    const lost = (await ask('record', { v: PROTOCOL, key: loser.key })).reply.ludo as Standing | null;
+    check('and it is a game lost for the one who left', lost?.played === 2 && lost.won === 0, JSON.stringify(lost));
+  });
+
+  await scenario('A room of friends: one goes away and is taken out of the game', async () => {
+    const asha = await new Phone('Asha').connect('room');
+    const code = (await asha.have('lobby')).lobby.code!;
+    const ravi = await new Phone('Ravi').connect(`room/${code}`);
+    const mina = await new Phone('Mina').connect(`room/${code}`);
+    await mina.have('lobby');
+    asha.say({ t: 'set', settings: { mode: 'rush', count: 3, teams: false, level: 'easy' } });
+    const starting = Promise.all([asha, ravi, mina].map((p) => p.next(['start'])));
+    asha.say({ t: 'start' });
+    const [start] = await starting;
+    const seatOf = (name: string): number => start.seats.find((s) => s.name === name)!.seat;
+    check('everybody is told who runs the room', start.host === seatOf('Asha'));
+
+    const told = Promise.all([asha, ravi].map((p) => p.next(['link'])));
+    mina.say({ t: 'bye' });
+    const [link] = await told;
+    check('a friend who goes has a computer player hold the seat', link.link === 'cover' && link.seat === seatOf('Mina'));
+    ravi.say({ t: 'remove', seat: seatOf('Mina') });
+    await sleep(400);
+    check('somebody who does not run the room cannot take them out', (asha.state?.out.length ?? 1) === 0);
+    asha.say({ t: 'remove', seat: seatOf('Mina') });
+    await play([asha, ravi], () => (asha.state?.out.length ?? 0) > 0);
+    check('the one who runs it can, and the seat is empty from then on', asha.state?.out.join() === String(seatOf('Mina')));
+    await mina.connect(`room/${code}`);
+    const answer = await mina.next(['start', 'lobby', 'gone', 'full']);
+    check('they cannot come back into this game', answer.t !== 'start', answer.t);
+    await play([asha, ravi]);
+    check('the others play on to the end', asha.state?.phase === 'over');
+    check('and the dice check out', (await asha.diceHold()) && (await ravi.diceHold()));
+    await sleep(400);
+    const record = (await ask('record', { v: PROTOCOL, key: mina.key })).reply.ludo as Standing | null;
+    check('for the one taken out it is a game played and not won', record?.played === 1 && record.won === 0, JSON.stringify(record));
+    for (const p of [asha, ravi, mina]) p.drop();
   });
 
   await scenario('A game with anyone: nobody else comes', async () => {
@@ -373,13 +463,31 @@ async function main(): Promise<void> {
     await ravi.connect('play/duel');
     await ravi.next(['start']);
     ravi.say({ t: 'bye' });
-    check('and a record in games with anyone', (await asha.next(['record'])).tally.games === 1);
+    check('and a record that counts games with anyone too', (await asha.next(['stats'])).standing.anyone[0] === 1);
+    await sleep(300);
+    const before = (await ask('record', { v: PROTOCOL, key: ravi.key })).reply.friends as FriendRecord[];
+    check(
+      'Ravi has her as a friend',
+      before.some((f) => f.pid === asha.pid),
+    );
 
     check('a request that is not from this version of the app is refused', (await ask('forget', { v: 0, key: asha.key })).status === 400);
     check('and so is one without a key', (await ask('forget', { v: PROTOCOL, key: 'me' })).status === 400);
     const gone = await ask('forget', { v: PROTOCOL, key: asha.key });
     check('Asha has her data deleted', gone.status === 200 && gone.reply.ok === true && gone.reply.more === false, gone.text);
     check('asking again changes nothing and is no error', (await ask('forget', { v: PROTOCOL, key: asha.key })).reply.ok === true);
+    const emptied = (await ask('record', { v: PROTOCOL, key: asha.key })).reply;
+    check(
+      'her record is gone',
+      emptied.ok === true && emptied.ludo === null && emptied.snakes === null && (emptied.friends as unknown[]).length === 0,
+      JSON.stringify(emptied),
+    );
+    const after = (await ask('record', { v: PROTOCOL, key: ravi.key })).reply as { ludo: Standing | null; friends: FriendRecord[] };
+    check(
+      'and she is no longer among the friends of the others, whose own records are as they were',
+      !after.friends.some((f) => f.pid === asha.pid) && after.friends.some((f) => f.pid === mina.pid) && (after.ludo?.played ?? 0) > 0,
+      JSON.stringify(after.friends),
+    );
 
     await ravi.connect(`group/${group.id}`);
     const left = (await ravi.next(['lobby'])).lobby.group!;
@@ -402,7 +510,7 @@ async function main(): Promise<void> {
     await sleep(1000);
     check(
       'a game ending just after is not written into the records that were deleted',
-      !asha.inbox.slice(-4).some((m) => m.t === 'record'),
+      !asha.inbox.slice(-4).some((m) => m.t === 'stats') && (await ask('record', { v: PROTOCOL, key: asha.key })).reply.ludo === null,
     );
 
     // Two friends are a group only as long as there are two.

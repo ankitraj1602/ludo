@@ -1,5 +1,6 @@
 // What a player may ask of the server about their own data, over plain HTTP:
 //
+//   POST /record         my record, and my friends
 //   POST /forget         delete everything the server keeps about me
 //   POST /move           I am changing phones: keep what I hand over, and give me a number for it
 //   POST /move/<number>  I am the new phone: give me what was handed over
@@ -10,16 +11,18 @@
 // records the old phone kept for itself, from one phone to the other.
 //
 // What the server keeps about a player is little, and all of it is found from
-// the id their key hashes to: a row of counts for each kind of game with
-// strangers, and their name and score in each saved group of friends.
-// `forget` removes both. See also `sweep`, which removes what nobody has used
-// for a long time without being asked.
+// the id their key hashes to: a row of counts for each of the two games, a row
+// for each friend they have played with (see records.ts), and their name and
+// score in each saved group of friends. `forget` removes all three. See also
+// `sweep`, which removes what nobody has used for a long time without being
+// asked.
 
 import { createHash } from 'node:crypto';
 import { cleanMoveCode, isKey, MOVE_LENGTH, MOVE_MOST, MOVE_MS, PID_LENGTH, PROTOCOL, pidText } from '../../src/table/protocol';
 import { addressKey, COST } from './guard';
 import { allowed } from './limit';
 import { log } from './log';
+import { forgetStatements, readRecord, sweepStatements } from './records';
 import type { Env } from './shared';
 
 /** Records and groups nobody has played in for this long are deleted (see `sweep`, and `expire` in room.ts). */
@@ -36,6 +39,8 @@ const GROUPS_AT_ONCE = 25;
 /** Tried this many numbers for a move before giving up. With a hundred million numbers, one try nearly always does. */
 const CODE_TRIES = 5;
 const MOST_FORGET = 512;
+/** Reading a record is a small thing to ask, and is asked for whenever the player looks at it. */
+const RECORD_COST = 1;
 
 // The app is a web page on another address, which may only talk to this one if told it may.
 const CORS = {
@@ -86,12 +91,23 @@ async function forget(request: Request, env: Env): Promise<Response> {
   await Promise.all(groups.map((id) => env.TABLE.get(env.TABLE.idFromName(`g:${id}`)).forget(pid)));
   const unlist = env.DB.prepare('DELETE FROM members WHERE pid = ?1 AND grp = ?2');
   const statements = groups.map((id) => unlist.bind(pid, id));
-  if (!more) statements.push(env.DB.prepare('DELETE FROM records WHERE pid = ?1').bind(pid));
+  if (!more) statements.push(...forgetStatements(env.DB, pid));
   await env.DB.batch(statements);
 
   // Not who: that somebody did, and how much there was.
   log('info', 'forgotten', { groups: groups.length, more });
   return answer({ ok: true, more });
+}
+
+/** A player's own record as the server has it: the phone keeps a copy, and asks when the copy may be out of date. */
+async function record(request: Request, env: Env): Promise<Response> {
+  const body = await read(request, MOST_FORGET);
+  if (!body) return refuse('request', 400);
+  if (body.v !== PROTOCOL) return refuse('version', 400);
+  if (!isKey(body.key)) return refuse('request', 400);
+  if (!(await allowed(env.LIMIT, request, RECORD_COST, 'record'))) return refuse('busy', 429);
+  const { standings, friends } = await readRecord(env.DB, pidOf(body.key));
+  return answer({ ok: true, ludo: standings.ludo ?? null, snakes: standings.snakes ?? null, friends });
 }
 
 function randomCode(): string {
@@ -156,10 +172,16 @@ async function moveIn(request: Request, env: Env, which: string): Promise<Respon
   }
 }
 
-/** `where` is `forget` or `move`; `which` is what follows it in the address, if anything does. */
-export function player(request: Request, env: Env, where: 'forget' | 'move', which: string | undefined): Promise<Response> | Response {
+/** `where` is `record`, `forget` or `move`; `which` is what follows it in the address, if anything does. */
+export function player(
+  request: Request,
+  env: Env,
+  where: 'record' | 'forget' | 'move',
+  which: string | undefined,
+): Promise<Response> | Response {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (request.method !== 'POST') return refuse('request', 405);
+  if (where === 'record') return which === undefined ? record(request, env) : refuse('gone', 404);
   if (where === 'forget') return which === undefined ? forget(request, env) : refuse('gone', 404);
   return which === undefined ? moveOut(request, env) : moveIn(request, env, which);
 }
@@ -169,10 +191,15 @@ export function player(request: Request, env: Env, where: 'forget' | 'move', whi
  * over. Groups are not here: each tidies itself away (see `expire` in room.ts).
  */
 export async function sweep(env: Env, now: number): Promise<void> {
-  const [moves, forgotten, records] = await env.DB.batch([
+  const [moves, forgotten, tallies, pairs] = await env.DB.batch([
     env.DB.prepare('DELETE FROM moves WHERE expires <= ?1').bind(now),
     env.DB.prepare('DELETE FROM forgotten WHERE at <= ?1').bind(now - GONE_MS),
-    env.DB.prepare('DELETE FROM records WHERE updated <= ?1').bind(now - KEEP_MS),
+    ...sweepStatements(env.DB, now - KEEP_MS),
   ]);
-  log('info', 'swept', { moves: moves.meta.changes, forgotten: forgotten.meta.changes, records: records.meta.changes });
+  log('info', 'swept', {
+    moves: moves.meta.changes,
+    forgotten: forgotten.meta.changes,
+    tallies: tallies.meta.changes,
+    pairs: pairs.meta.changes,
+  });
 }

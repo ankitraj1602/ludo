@@ -11,7 +11,15 @@ function ledger(): Ledger & { data: Map<string, unknown> } {
   };
 }
 
-const debt = (game: string): Debt => ({ type: 'result', game, board: 'duel', at: 1, players: [{ pid: 'p', won: true }] });
+const debt = (game: string): Debt => ({
+  type: 'result',
+  game,
+  family: 'ludo',
+  who: 'anyone',
+  table: '2',
+  at: 1,
+  players: [{ pid: 'p', name: 'P', won: true, quit: false }],
+});
 
 /** A place results are written to that can be made to fail. */
 function setup(storage = ledger()) {

@@ -26,7 +26,7 @@
 import { Bot, type BotMemory, type Choice, characterOf, decide, type Level } from '../ai/bots';
 import { BOT_IDS, type BotId, CAST } from '../ai/cast';
 import { type Action, canTeam, seatsFor } from '../engine/game';
-import { type AnyState, createPlay, hasLeft, isSnakes, ofLudo, play, seatOnTurn } from '../engine/play';
+import { type AnyState, createPlay, hasLeft, inTeams, isSnakes, ofLudo, play, seatOnTurn } from '../engine/play';
 import { drawsSince } from '../engine/rng';
 import { commitText } from '../fair';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
@@ -34,6 +34,8 @@ import {
   CLOSE,
   cleanName,
   cleanSettings,
+  type Family,
+  familyOf,
   type GroupWire,
   isKey,
   type Kind,
@@ -47,6 +49,8 @@ import {
   type ServerMsg,
   type Settings,
   type StartMsg,
+  type TableKey,
+  tableKey,
 } from './protocol';
 
 /** A game is named by the start of the lock on its dice. */
@@ -173,10 +177,10 @@ export type Setup =
 /** Something for the server to do besides sending messages. */
 export type Effect =
   /**
-   * A game with strangers is over: write it into the players' records, and tell those still connected.
-   * `game` names the game, so that writing it down twice counts it once.
+   * A game between people is over: write it into their records, and tell those
+   * still connected (`tell`: their connection, by player) how theirs now stands.
    */
-  | { type: 'result'; game: string; board: FormatId; players: { pid: string; conn: string; won: boolean }[] }
+  | { type: 'result'; played: Played; tell: Record<string, string> }
   /** A room's people start a game: make sure their group exists, and fetch its scores. */
   | { type: 'groupOpen'; group: GroupWire }
   /** A room's game is over: write it on the group's scoreboard. */
@@ -193,6 +197,23 @@ export type Effect =
   | { type: 'wake'; at: number }
   /** Nothing is left that is worth keeping. */
   | { type: 'clear' };
+
+/** A finished game between people, as their records need it. */
+export interface Played {
+  /** A name for the game, so that writing it down twice counts it once. */
+  game: string;
+  family: Family;
+  /** Strangers, or friends in a room. */
+  who: 'anyone' | 'friends';
+  table: TableKey;
+  players: {
+    pid: string;
+    name: string;
+    won: boolean;
+    /** They walked out of a game with strangers. Counted, and shown to nobody. */
+    quit: boolean;
+  }[];
+}
 
 export interface Output {
   sends: { to: string; msg: ServerMsg }[];
@@ -309,6 +330,7 @@ export class Table {
       else if (raw.t === 'act') this.act(conn, raw.action);
       else if (raw.t === 'emote') this.emote(conn, raw.emoji);
       else if (raw.t === 'tick') this.tick(conn);
+      else if (raw.t === 'remove') this.remove(conn, raw.seat);
       else if (raw.t === 'bye') this.gone(conn, true);
     });
   }
@@ -512,7 +534,8 @@ export class Table {
     delete game.missed[seat.seat];
     s.people.push({ conn, pid, name });
     this.send(conn, this.startFor(seat, true));
-    if (away) for (const p of s.people) if (p.conn !== conn) this.send(p.conn, { t: 'link', seat: seat.seat, link: 'ok' });
+    if (away)
+      for (const p of s.people) if (p.conn !== conn) this.send(p.conn, { t: 'link', seat: seat.seat, link: 'ok', ...this.hosted() });
     // Back on their own turn, they get a turn's worth of time to take it.
     const onTurn = seatOnTurn(game.state) === seat.seat;
     this.advance(onTurn);
@@ -653,7 +676,34 @@ export class Table {
       ...(resumed ? { resumed, drawn: drawsSince(game.seed, game.state.rng) } : {}),
       ...(open ? { board: s.format } : {}),
       ...(!open && s.group ? { group: s.group } : {}),
+      ...this.hosted(),
     };
+  }
+
+  /**
+   * In a game among friends: the seat of whoever runs the room, which is the
+   * person who has been connected longest. Sent whenever that may have changed.
+   */
+  private hosted(): { host?: number } {
+    const s = this.s;
+    const first = s.people[0];
+    const seat = s.kind !== 'open' && first ? s.game?.seats.find((x) => x.conn === first.conn) : undefined;
+    return seat ? { host: seat.seat } : {};
+  }
+
+  /**
+   * Whoever runs the room takes a friend who is away out of the game. A
+   * computer player was holding the seat for them; from now on the seat is
+   * empty, as if they had left a game with strangers, and they cannot come
+   * back into this game. Somebody who is here cannot be put out.
+   */
+  private remove(conn: string, raw: unknown): void {
+    const s = this.s;
+    const game = s.game;
+    if (!game || !this.live || game.drop || s.people[0]?.conn !== conn) return;
+    const seat = game.seats.find((x) => x.seat === raw);
+    if (seat?.kind !== 'human' || seat.link !== 'cover' || hasLeft(game.state, seat.seat)) return;
+    this.advance(this.leave(seat), this.timing.showMs);
   }
 
   private act(conn: string, raw: unknown): void {
@@ -839,7 +889,7 @@ export class Table {
     if (!game.drop) {
       // Among friends a computer player covers until they are back.
       seat.link = 'cover';
-      this.all({ t: 'link', seat: seat.seat, link: 'cover' });
+      this.all({ t: 'link', seat: seat.seat, link: 'cover', ...this.hosted() });
       moved = seatOnTurn(game.state) === seat.seat;
     } else if (bye) {
       moved = this.leave(seat);
@@ -871,13 +921,29 @@ export class Table {
     const people = game.seats.filter((x) => x.kind === 'human' && x.pid);
     // The lock on the dice is different for every game, which makes it a name for the game.
     const id = game.commit.slice(0, GAME_ID_LENGTH);
+    const open = s.kind === 'open';
+    // A record is of games against people. One person and computer players is a game against the computer.
+    if (people.length > 1) {
+      const played: Played = {
+        game: id,
+        family: familyOf(game.state.mode),
+        who: open ? 'anyone' : 'friends',
+        table: tableKey(game.seats.length, inTeams(game.state)),
+        players: people.map((x) => ({
+          pid: x.pid!,
+          name: x.name,
+          // Among strangers, winning because everybody else is gone counts only for a player who is there to see it.
+          won: winners.includes(x.seat) && (!open || !!x.conn),
+          quit: open && hasLeft(game.state, x.seat),
+        })),
+      };
+      const tell = Object.fromEntries(people.filter((x) => x.conn).map((x) => [x.pid!, x.conn!]));
+      this.out.effects.push({ type: 'result', played, tell });
+    }
     s.game = undefined;
     this.bots.clear();
     this.out.effects.push({ type: 'clear' });
-    if (s.kind === 'open') {
-      // Winning because everybody else is gone counts only for a player who is there to see it.
-      const players = people.map((x) => ({ pid: x.pid!, conn: x.conn ?? '', won: winners.includes(x.seat) && !!x.conn }));
-      this.out.effects.push({ type: 'result', game: id, board: s.format!, players });
+    if (open) {
       // The table has done its work. Another game means other players.
       for (const p of s.people) this.out.closes.push({ conn: p.conn, code: CLOSE.done });
       s.people = [];

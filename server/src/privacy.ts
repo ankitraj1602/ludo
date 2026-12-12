@@ -8,7 +8,7 @@
 import type { Env } from './shared';
 
 const APP = 'Ludo Baithak';
-const UPDATED = '11 December 2026';
+const UPDATED = '12 December 2026';
 
 const safe = (text: string): string =>
   text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
@@ -60,9 +60,14 @@ and is held by them, not by us.</p>
 <p>Only when you play online, and only this:</p>
 <ul>
 <li><strong>A player number.</strong> It is worked out from your key and cannot be turned back into it.</li>
-<li><strong>Games with anyone:</strong> for each kind of game, how many you played, how many you won, and your runs of
-wins, next to your player number. No name.</li>
-<li><strong>Games with friends:</strong> when the same people play together in a room, the server keeps that group: each
+<li><strong>Your record:</strong> for Ludo and for Snakes &amp; Ladders, how many games you played against other people
+and how many you won, your runs of wins, and the same counted by who you played with (anyone, or friends) and by the
+size of the table, next to your player number. Only numbers: no name, and nothing about any single game. Only you can
+see it.</li>
+<li><strong>You and each friend:</strong> for every person you have played with in a room, both player numbers, the names
+the two of you typed, how many games you played together and how many each of you won. The two of you can see this, and
+nobody else. People you meet in games with anyone are not kept like this.</li>
+<li><strong>Groups of friends:</strong> when the same people play together in a room, the server keeps that group: each
 member's player number, the name they typed, and how many games each has played and won in the group. The members of
 the group can see this, and nobody else.</li>
 <li><strong>While a game is on:</strong> the names at the table and the moves played. This is forgotten when the table
@@ -93,7 +98,8 @@ the country you live in. Nobody else is given it.</p>
 
 <h2>How long it is kept</h2>
 <ul>
-<li>Your results in games with anyone: until you delete them, or for two years after your last such game.</li>
+<li>Your record, and what is kept about you and a friend: until you delete your data (if either of the two does, what
+is kept about the two of you goes), or for two years after the last game it counts.</li>
 <li>A group of friends: until its members delete their data, or for two years after the group's last game.</li>
 <li>When you move to another phone: what the old phone hands over is held for at most ten minutes, and is deleted the
 moment the new phone has taken it.</li>
