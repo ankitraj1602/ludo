@@ -3,7 +3,8 @@
 // says the same things (see index.ts), and the compiler refuses one that
 // leaves anything out.
 //
-// Rules for whoever writes here, or translates from here:
+// Rules for whoever writes here, or translates from here (hi.ts adds the ones
+// that are Hindi's own):
 //   - Short sentences, plain words. Many players read little, or read slowly.
 //   - A picture goes with the word wherever there is one; the picture is part
 //     of the text, so that a language can put it where it reads best.
@@ -285,6 +286,7 @@ export const en = {
     score: (mine: number, theirs: number) => `${mine}–${theirs}`,
     medals: 'Medals',
     noGroups: 'Play in a room with friends. The scores of each group of friends are kept here.',
+    language: 'Language',
     sound: 'Sound',
     on: 'On',
     off: 'Off',
@@ -301,9 +303,9 @@ export const en = {
     fresh: 'This is my new phone',
     numberTitle: 'Your number',
     numberText: (minutes: number) =>
-      `Type this number into the game on your new phone: Me, then Move to a new phone. It works once, for ${minutes} minutes.`,
+      `Type this number into the game on your new phone: Me, then My data. It works once, for ${minutes} minutes.`,
     enterTitle: 'Number from your old phone',
-    enterText: 'On your old phone, open Me, then Move to a new phone. Type the number it shows.',
+    enterText: 'On your old phone, open Me, then My data. Type the number it shows.',
     numberLabel: 'Number from your old phone',
     digits: (n: number) => `The number has ${n} digits`,
     take: 'Move here',
@@ -400,7 +402,7 @@ export const en = {
     fromStranger: (name: string) => `${name} sent a voice note`,
     listen: 'Listen',
     notStrangers: 'Not from strangers',
-    changeLater: 'You can change this under Me.',
+    changeLater: 'You can change this under Me, in Settings.',
     again: 'Play it again',
     toAll: 'To everyone',
     toTeam: 'To my team',
@@ -494,7 +496,7 @@ export const en = {
     mine: 'My room',
     numbered: (code: string) => `Room ${code}`,
     ourRoom: 'Our room',
-    friendsCome: 'Your friends come in from their own phones: Online, then this group. Call them:',
+    friendsCome: 'Your friends come in from their own phones: Friends, then this group. Call them:',
     everyoneHere: 'Everyone is here.',
     /** What is sent to friends, with the name of the game in it. */
     callFriends: (title: string) => `Come and play ${title}. I am in our room.`,

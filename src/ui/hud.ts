@@ -15,6 +15,7 @@ import { type ScreenRect, SEAT_COLORS } from '../view/scene';
 import { portrait } from './art/faces';
 import { type Child, h } from './dom';
 import { type IconId, icon } from './icons';
+import { initial } from './widgets';
 
 // Where each player's panel sits, going clockwise from the viewer's own seat.
 const SLOTS: Record<number, string[]> = {
@@ -359,7 +360,7 @@ export class Hud {
   private avatar(info: SeatInfo, handlers: HudHandlers): HTMLElement {
     const bot = info.kind === 'bot' ? info.bot : undefined;
     if (!bot) {
-      const letter = info.name.slice(0, 1).toUpperCase();
+      const letter = initial(info.name);
       // Somebody on another phone can be tapped: whoever runs a room may have something to do about them.
       if (info.owner !== 'remote' || !handlers.onPerson) return h('div', { class: 'avatar' }, letter);
       return h('button', { class: 'avatar person', title: info.name, onclick: () => handlers.onPerson?.(info.seat) }, letter);

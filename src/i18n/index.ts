@@ -1,19 +1,21 @@
 // The app's words, in the language of whoever holds the phone.
 //
 // All of them are in one catalogue for each language (en.ts is the first, and
-// the pattern for the rest). Nothing else in the app contains a word a player
-// reads. To add a language: write its catalogue, and name it in LANGUAGES
-// below. The compiler then points at every word it is missing.
+// the pattern for the rest; hi.ts is Hindi). Nothing else in the app contains
+// a word a player reads. To add a language: write its catalogue, and name it
+// in LANGUAGES below. The compiler then points at every word it is missing.
+// The first screen and the settings offer every language named there.
 //
 // The screens read `m` at the moment they draw something and never keep what
 // they read, so a change of language shows on the next screen.
 
 import { store } from '../storage';
 import { en } from './en';
+import { hi } from './hi';
 
 export type Messages = typeof en;
 
-const LANGUAGES = { en } satisfies Record<string, Messages>;
+const LANGUAGES = { en, hi } satisfies Record<string, Messages>;
 
 export type Language = keyof typeof LANGUAGES;
 export const LANGUAGE_IDS = Object.keys(LANGUAGES) as Language[];
@@ -25,6 +27,8 @@ export let m: Messages = LANGUAGES[FIRST];
 let current: Language = FIRST;
 
 export const language = (): Language => current;
+/** Whether the player has said which language they want. Until they have, the app speaks the phone's. */
+export const languageChosen = (): boolean => choose([store.get(KEY)], LANGUAGE_IDS) !== null;
 /** A language's own name for itself, for a list to choose from. */
 export const languageName = (id: Language): string => LANGUAGES[id].language.name;
 

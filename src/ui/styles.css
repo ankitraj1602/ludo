@@ -754,6 +754,30 @@ h3 {
   line-height: 1.2;
   text-align: center;
 }
+/* Devanagari letters hang from one line that runs through the word: spaced out, the line breaks into pieces. A number to type stays spaced. */
+html:lang(hi) :not(.code-input) {
+  letter-spacing: 0;
+}
+/* The first screen of all: the name of the game, and the languages to choose from. */
+.welcome {
+  justify-content: center;
+  gap: 16px;
+  width: min(420px, 100%);
+  margin: 0 auto;
+}
+.welcome .logo {
+  font-size: 44px;
+}
+.welcome .ico.big {
+  width: 44px;
+  height: 44px;
+  margin: 8px auto 4px;
+  color: var(--mute);
+}
+.welcome .btn {
+  width: 100%;
+  letter-spacing: 0;
+}
 /* The second half is in Devanagari, whose letters hang from one line: it is never spaced out. */
 .logo span {
   color: var(--accent);
@@ -1861,16 +1885,16 @@ select.input option {
   width: 56px;
   height: 56px;
 }
-/* A small drawing at the start of a line of words. */
+/* A small drawing at the start of a line of words. (The line that explains a table is a paragraph: a medal of the highest level is called legend too, and is not one.) */
 .tally-row span .ico,
 .blurb .ico,
 .verify .ico,
-.legend .ico {
+p.legend .ico {
   width: 16px;
   height: 16px;
   margin: 0 5px -3px 0;
 }
-.legend .ico:not(:first-child) {
+p.legend .ico:not(:first-child) {
   margin-left: 14px;
 }
 .blurb.host {

@@ -25,7 +25,7 @@ import { sameTeam, seatsFor } from '../engine/game';
 import { type AnyState, createPlay, inTeams, isSnakes, type PlayId } from '../engine/play';
 import { verifyGame } from '../fair';
 import { findGroup, type Group } from '../groups';
-import { m } from '../i18n';
+import { LANGUAGE_IDS, language, languageChosen, languageName, m, setLanguage } from '../i18n';
 import { forget, type KeptGame, keep, kept, lastGame, noteLast, peopleAt, type Restored } from '../kept';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import { Link, SERVER } from '../net/link';
@@ -118,13 +118,56 @@ export class App implements Shell, Host {
       else return false;
       return true;
     });
-    // An invitation link leads straight to its room, and a game that was on when the app closed is gone back to.
+    // The first time, the player says which language they read. Whatever brought them here waits for that.
+    if (languageChosen()) this.start();
+    else this.chooseLanguage(() => this.start());
+  }
+
+  /** Where the app opens: an invitation link leads straight to its room, and a game that was on when the app closed is gone back to. */
+  private start(): void {
     const params = new URLSearchParams(location.search);
     const room = cleanCode(params.get('room') ?? '');
     const group = findGroup(params.get('g') ?? '');
     if (group) this.openGroup(group);
     else if (room.length === CODE_LENGTH) this.friends(room);
     else if (!(SERVER && this.net.resume())) this.home();
+  }
+
+  /**
+   * The first screen of all, once: the languages, each under its own name in
+   * its own letters, so that nobody has to read a language they do not know
+   * to get to their own. The one the phone is set to comes first.
+   */
+  private chooseLanguage(then: () => void): void {
+    this.back = null;
+    const choices = [...LANGUAGE_IDS].sort((a, b) => Number(b === language()) - Number(a === language()));
+    this.put(
+      h(
+        'div',
+        { class: 'page' },
+        h(
+          'div',
+          { class: 'page-body welcome' },
+          h('h1', { class: 'logo' }, m.logo[0], ' ', h('span', {}, m.logo[1])),
+          icon('globe', 'big'),
+          ...choices.map((id, i) =>
+            h(
+              'button',
+              {
+                class: i === 0 ? 'btn big primary' : 'btn big',
+                lang: id,
+                onclick: () => {
+                  sfx.click();
+                  setLanguage(id);
+                  then();
+                },
+              },
+              languageName(id),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   get name(): string {

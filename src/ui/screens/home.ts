@@ -4,7 +4,7 @@
 import { LEVEL_IDS } from '../../ai/bots';
 import { BOT_IDS } from '../../ai/cast';
 import { groups } from '../../groups';
-import { m } from '../../i18n';
+import { LANGUAGE_IDS, type Language, language, languageName, m, setLanguage } from '../../i18n';
 import { kept, lastGame } from '../../kept';
 import { FORMATS, type FormatId } from '../../matchmaking/protocol';
 import { fetchRecord, PRIVACY_URL } from '../../net/data';
@@ -324,6 +324,17 @@ export function settingsScreen(app: Shell): void {
   const again = () => app.settings();
   const voice = voiceSettings();
   app.sheet(m.me.settings, () => app.me(), [
+    // Each language under its own name, in its own letters.
+    LANGUAGE_IDS.length > 1 && h('label', {}, m.me.language),
+    LANGUAGE_IDS.length > 1 &&
+      segmented<Language>(
+        LANGUAGE_IDS.map((id) => [id, languageName(id)]),
+        language(),
+        (id) => {
+          setLanguage(id);
+          again();
+        },
+      ),
     h('label', {}, m.me.sound),
     segmented<string>(
       [

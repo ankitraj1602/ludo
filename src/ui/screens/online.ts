@@ -14,7 +14,19 @@ import { SEAT_COLORS } from '../../view/scene';
 import { h } from '../dom';
 import { icon } from '../icons';
 import type { Shell } from '../shell';
-import { button, check, levelChoices, modePicker, myName, PLAYER_COUNTS, playName, segmented, shareRow, teamLabel } from '../widgets';
+import {
+  button,
+  check,
+  initial,
+  levelChoices,
+  modePicker,
+  myName,
+  PLAYER_COUNTS,
+  playName,
+  segmented,
+  shareRow,
+  teamLabel,
+} from '../widgets';
 import { groupName } from './groups';
 
 const asLevel = (level: unknown): Level => (LEVEL_IDS.includes(level as Level) ? (level as Level) : 'pro');
@@ -37,7 +49,7 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
         'div',
         { class: 'faces' },
         // Whoever is here is shown by the first letter of their name, as beside the board.
-        ...names.map((name) => face(name.slice(0, 1).toUpperCase(), name, 'here')),
+        ...names.map((name) => face(initial(name), name, 'here')),
         ...Array.from({ length: Math.max(0, seats - names.length) }, () => face('?', '…', 'wanted')),
       ),
       h('p', { class: 'tag' }, m.online.looking),

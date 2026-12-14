@@ -226,7 +226,11 @@ The game has three looks, which a player chooses under Me, then Themes: Jewel (d
 
 ## Languages
 
-Every word the player sees comes from one catalogue (`src/i18n/en.ts`), reached as `m.…`; nothing else in the app holds display text, including the computer players' names and lines. A sentence with a number or a name in it is a function, so that a language can put it where it belongs. A second language is a second file of the same shape (the type checker says what is missing), one line in `LANGUAGES` in `src/i18n/index.ts`, and a picker on the Me tab, which does not exist yet. The phone's own language is chosen at the start if the app has it.
+The app speaks English and Hindi. Every word the player sees comes from one catalogue for each language (`src/i18n/en.ts`, `src/i18n/hi.ts`), reached as `m.…`; nothing else in the app holds display text, including the computer players' names and lines. A sentence with a number or a name in it is a function, so that a language can put it where it belongs.
+
+The first time the app opens it asks for the language, each one under its own name in its own letters, with the phone's own language first; after that the choice is under Me, in Settings. A screen reads its words when it is drawn, so a change shows on the next screen.
+
+Another language is another file of the same shape (the type checker says what is missing) and one line in `LANGUAGES` in `src/i18n/index.ts`; both lists of languages draw themselves from there. `hi.ts` says at its top how its Hindi is written. Two things are not translated yet: the privacy and voice-note rules pages, which the server serves in English, and the names the server gives computer players in an online game, which each phone replaces with its own.
 
 ## Bot lab
 

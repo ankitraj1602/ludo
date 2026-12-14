@@ -61,6 +61,13 @@ export function counts(played: number, won: number): HTMLElement {
 }
 
 /** A button with its word, and before the word a drawing of what it does, if it is given one. */
+/**
+ * The letter that stands for a player who has no picture: the first of their
+ * name, whole. A name may begin with a letter that takes two units of a
+ * string, and half of one is not a letter.
+ */
+export const initial = (name: string): string => (Array.from(name.trim())[0] ?? '?').toUpperCase();
+
 export function button(label: string, onclick: () => void, cls = '', picture?: IconId): HTMLButtonElement {
   return h(
     'button',
