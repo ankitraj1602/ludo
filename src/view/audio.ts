@@ -62,8 +62,12 @@ export const sfx = {
     tone(520, 0.3, 'sawtooth', 0.06, 0, 90);
     noise(0.18, 0.08);
   },
+  /** A piece is lifted to the middle of the board, */
+  rise: () => tone(330, 0.46, 'sine', 0.06, 0, 1050),
+  /** and is home: a rising chord, with a shimmer over it. */
   home: () => {
-    for (const [i, f] of [523, 659, 784, 1047].entries()) tone(f, 0.18, 'triangle', 0.07, i * 0.07);
+    for (const [i, f] of [523, 659, 784, 1047].entries()) tone(f, 0.5 - i * 0.05, 'triangle', 0.07, i * 0.08);
+    for (const [i, f] of [2093, 2637, 3136, 2637].entries()) tone(f, 0.22, 'sine', 0.025, 0.34 + i * 0.07);
   },
   power: () => tone(400, 0.25, 'square', 0.04, 0, 1200),
   /** Up a ladder: quick steps rising. */

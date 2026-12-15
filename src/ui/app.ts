@@ -19,6 +19,7 @@
 // about the connection to a table is in online/client.ts, which tells this
 // class what to show (the `Host` part below). All words come from i18n.
 
+import { summary } from '../about';
 import { ads } from '../ads/ads';
 import { hasAgreed, noteAgreed } from '../agreed';
 import type { Level } from '../ai/bots';
@@ -38,7 +39,7 @@ import { identify, playerFace, playerId, playerKey, playerName } from '../player
 import { myRecord } from '../record';
 import { botSeat, type SeatInfo, Session, type SessionOptions } from '../session';
 import { noteFinish, noteStart } from '../stats';
-import { type About, type ClientMsg, CODE_LENGTH, cleanCode, type Family, familyOf, type LobbyInfo } from '../table/protocol';
+import { type About, type ClientMsg, CODE_LENGTH, cleanCode, type Family, type LobbyInfo } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type BoardView, SEAT_COLORS } from '../view/scene';
 import { type Child, h } from './dom';
@@ -66,7 +67,7 @@ import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
 import { VoiceDesk } from './voice';
-import { aboutTable, button, counts, flash, kindLabel, likeness, myName } from './widgets';
+import { button, counts, flash, kindLabel, likeness, myName, playerCard } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
@@ -636,31 +637,25 @@ export class App implements Shell, Host {
   }
 
   /**
-   * The player tapped somebody's picture. It shows how many games they have
-   * played and won; their own picture shows their own. Anybody can stop hearing
-   * somebody else, and report a stranger's voice note. Whoever runs a room of friends may
-   * also take a player who is away out of the game.
+   * The player tapped somebody's picture. The card says how many games they
+   * have played and won, and a line about them; their own says the same of
+   * themselves. Anybody can be blocked, and a stranger reported. Whoever runs
+   * a room of friends may also take a player who is away out of the game.
    */
   private person(seat: number): void {
     const session = this.session;
     const info = session?.seats.find((s) => s.seat === seat);
     if (!session || !info || session.over || !this.net.active) return;
     const mayRemove = !this.net.strangers && session.host === session.viewSeat && info.link === 'cover';
-    const me = seat === session.viewSeat;
     const mine = myRecord();
     const own: About = { ludo: [mine.ludo.played, mine.ludo.won], snakes: [mine.snakes.played, mine.snakes.won] };
-    // A friend: how the two of them stand, in the game that is on.
-    const friend = info.pid ? mine.friends.find((x) => x.pid === info.pid) : undefined;
-    const versus = friend?.[familyOf(session.mode)];
+    const card = (about: About) => {
+      const { line, ...numbers } = summary(about);
+      return { ...numbers, line: m.person.lines[line] };
+    };
+    const known = seat === session.viewSeat ? card(own) : this.net.about(seat).then((about) => about && card(about));
     this.dialog(
-      h(
-        'div',
-        { class: 'person-head', style: `--c:${SEAT_COLORS[seat]}` },
-        h('div', { class: 'avatar' }, likeness(info.name, info.face)),
-        h('h2', {}, mayRemove ? m.game.removeTitle(info.name) : info.name),
-      ),
-      aboutTable(me ? own : this.net.about(seat)),
-      versus && versus[0] > 0 ? h('p', { class: 'versus' }, m.game.versus(info.name, versus[1], versus[2])) : null,
+      playerCard(likeness(info.name, info.face), info.name, SEAT_COLORS[seat], known),
       ...(mayRemove
         ? [
             h('p', { class: 'fine' }, m.game.removeText),

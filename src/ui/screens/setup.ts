@@ -1,7 +1,7 @@
 // A new game on this phone, and the cards of the computer players in it.
 
 import { LEVEL_IDS, type Level } from '../../ai/bots';
-import { BOT_IDS, type BotId, CAST } from '../../ai/cast';
+import { BOT_IDS, type BotId } from '../../ai/cast';
 import { canTeam, MAX_PLAYERS, seatsFor } from '../../engine/game';
 import { isPlay, type PlayId } from '../../engine/play';
 import { isTrack } from '../../engine/snakes';
@@ -15,7 +15,7 @@ import { type Child, h, store } from '../dom';
 import { icon } from '../icons';
 import { recordOf } from '../records';
 import type { Shell } from '../shell';
-import { button, check, FIRST, levelChoices, medal, modePicker, numbers, PLAYER_COUNTS, segmented, teamLabel } from '../widgets';
+import { button, check, FIRST, levelChoices, modePicker, numbers, PLAYER_COUNTS, playerCard, segmented, teamLabel } from '../widgets';
 
 /** What the player last chose on the new-game screen. */
 interface Table {
@@ -217,52 +217,13 @@ export function setupScreen(app: Shell, kind: 'computer' | 'phone', family: Fami
   render();
 }
 
-const TRAITS = ['attack', 'defence', 'speed', 'guile'] as const;
-
-/** One member of the cast: who they are, how they play and the player's record against them. */
+/** One member of the cast: who they are, and how the player has done against them. */
 export function profileScreen(app: Shell, id: BotId, back: () => void, dialog = false): void {
-  const who = CAST[id];
   const words = m.cast[id];
-  const body: Child[] = [
-    h(
-      'div',
-      { class: 'profile-head' },
-      h('span', { class: 'face big' }, portrait(id)),
-      h('div', {}, h('h2', {}, words.fullName), h('p', { class: 'blurb' }, `${words.title} · ${who.age} · ${words.from}`)),
-    ),
-    h('p', { class: 'story' }, words.story),
-    h('p', { class: 'quote' }, `“${words.quote}”`),
-    h('label', {}, m.profile.how),
-    h('p', { class: 'story' }, words.style),
-    h(
-      'div',
-      { class: 'traits' },
-      ...TRAITS.flatMap((trait) => [
-        h('span', {}, m.profile.traits[trait]),
-        h(
-          'span',
-          { class: 'bar', title: m.profile.outOf5(who.traits[trait]) },
-          ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < who.traits[trait] ? 'on' : '' })),
-        ),
-      ]),
-    ),
-    h('label', {}, m.profile.record),
-    h(
-      'div',
-      { class: 'record' },
-      ...LEVEL_IDS.flatMap((level) => {
-        const tally = recordOf(id, level);
-        return [
-          h('span', { class: 'medal-line' }, medal(level, tally.won > 0), m.levels[level]),
-          h(
-            'span',
-            { class: 'blurb' },
-            tally.played ? m.profile.tally(tally.won, words.name, tally.lost, tally.played) : m.profile.unplayed,
-          ),
-        ];
-      }),
-    ),
-  ];
-  if (dialog) app.dialog(...body, button(m.close, back, 'ghost'));
-  else app.sheet(words.name, back, body);
+  const tallies = LEVEL_IDS.map((level) => recordOf(id, level));
+  const sum = (of: 'played' | 'won') => tallies.reduce((n, tally) => n + tally[of], 0);
+  const card = playerCard(portrait(id), words.name, null, { line: words.title, played: sum('played'), won: sum('won') });
+  card.append(h('p', { class: 'fine' }, m.profile.against(words.name)));
+  if (dialog) app.dialog(card, button(m.close, back, 'ghost'));
+  else app.sheet(words.name, back, [card]);
 }

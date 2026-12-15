@@ -16,8 +16,10 @@ import { onTheme, table } from '../theme';
 import { sfx } from './audio';
 import { buildClimb, type ClimbBoard } from './climb';
 import { frame, mat, TRIM_HEIGHT, TRIM_REACH, TRIM_Y } from './dress';
+import { beam, confetti, crownGeometry, ripple, type Stage } from './party';
 
-export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
+/** The four colours of a real Ludo board, round the table as they are on one, and two more for five and six players. */
+export const SEAT_COLORS = ['#ea0410', '#00a136', '#ffd800', '#0b55ff', '#ff5cc0', '#8a35e0'];
 export const POWER_COLORS: Record<PowerKind, string> = { shield: '#4cc9ff', dash: '#ff8a1f', reroll: '#d16bff' };
 
 /** How far the camera leans back from straight overhead, in radians: less on a tall screen, where every row of pixels counts. */
@@ -29,9 +31,13 @@ export const SIDE_LAYOUT_ASPECT = 1.5;
  * Half-width of the playing surface (four arms) or its radius (six arms). The
  * board is fitted to this; the dark rim beyond it may run off the screen.
  */
-const SURFACE: Record<Arms, number> = { 4: 7.85, 6: 9.55 };
-/** A tap this close to a token, in CSS pixels, picks it. Half of the 48dp minimum touch target. */
-const TAP_RADIUS = 28;
+const SURFACE: Record<Arms, number> = { 4: 7.62, 6: 9.5 };
+/** The seat on which a gold star would not be seen. */
+const YELLOW = 2;
+/** A tap this close to a token, in CSS pixels, picks it: the nearest, if there are several. */
+const TAP_RADIUS = 40;
+/** A tap between two tokens, nearer to the one than to the other by less than this, is not taken as a choice. */
+const TAP_DOUBT = 10;
 /**
  * A phone screen is far taller than a square board. So in a game the board is
  * drawn taller than its true shape, to fill the height it is given, up to this
@@ -39,7 +45,9 @@ const TAP_RADIUS = 28;
  * such as the cover of a folding phone, stops here and leaves the rest empty:
  * stretched any further, the board stops looking like a Ludo board.
  */
-const TALLEST = 1.75;
+const TALLEST = 1.9;
+/** How much larger the pieces are on a board drawn as tall as it goes. The squares grow taller there, and the pieces with them. */
+const PIECE_GROWTH = 0.32;
 /** The board takes its taller shape over the last part of its turn towards the player, in radians. */
 const STRETCH_WITHIN = 0.2;
 const ORIGIN = new THREE.Vector3();
@@ -73,6 +81,12 @@ const DIE_UP: Record<number, [number, number, number]> = {
 };
 
 const W = (p: Point, y = 0) => new THREE.Vector3(p.x, y, p.z);
+/** How much larger a token looks while the finger is on it. */
+const LIFTED = 1.4;
+/** The size of a piece that is home, where four of them stand in a row. */
+const HOME_SIZE = 0.9;
+/** And of one that waits in its yard, where there is room to be large. */
+const YARD_SIZE: Record<Arms, number> = { 4: 1.4, 6: 1.1 };
 const groundY = (L: Layout, pos: number) => (pos < 0 ? 0.27 : pos === L.home ? 0.2 : 0.14);
 const easeInOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
@@ -108,7 +122,8 @@ export class BoardView {
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+  // It is never near the board, and leaving out what is near keeps the thin layers of the board apart in the depths it can tell.
+  private camera = new THREE.PerspectiveCamera(36, 1, 2, 200);
   private tweens = new Set<Tween>();
 
   private layout: Layout = LAYOUT[4];
@@ -121,6 +136,20 @@ export class BoardView {
   private pos: number[][] = ALL_SEATS.map(inYard);
   private active = new Set<number>([0, 1, 2, 3]);
   private pickable = new Map<string, THREE.Group>();
+  /** How many squares a token that is picked will go. */
+  private steps = 0;
+  /** The token under the finger, which is lifted and shows where it would land. It goes there when the finger is raised. */
+  private aimed: THREE.Group | null = null;
+  /** A tap fell between two tokens: the one that is lifted, waiting for a second tap to say that it was meant. */
+  private unsure = false;
+  /** A finger is down on the board, and the token nearest to it is the one that is lifted. */
+  private following = false;
+  /** The mark on the square where the token under the finger would land. */
+  private landing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  /** A gold star on the place in the yard of each token that is home, by seat. */
+  private homeStars: THREE.Mesh[][] = [];
+  /** The size of a piece for the shape the board is drawn in. */
+  private piece = 1;
   private yardMats: THREE.MeshStandardMaterial[] = [];
   /** The pieces' own material, one for each seat: its gloss belongs to the look. */
   private bodyMats: THREE.MeshPhysicalMaterial[] = [];
@@ -186,6 +215,15 @@ export class BoardView {
     this.buildBoard();
     this.buildTokens();
     this.buildDice();
+    this.landing = new THREE.Mesh(
+      new THREE.RingGeometry(0.3, 0.46, 40),
+      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }),
+    );
+    this.landing.rotation.x = -Math.PI / 2;
+    this.landing.renderOrder = 2;
+    this.landing.visible = false;
+    this.keepShape(this.landing);
+    this.scene.add(this.landing);
     this.placeAll();
     this.dress();
     onTheme(() => {
@@ -194,6 +232,14 @@ export class BoardView {
     });
 
     canvas.addEventListener('pointerdown', (e) => this.handlePointer(e));
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.following) this.aim(this.under(e).token);
+    });
+    canvas.addEventListener('pointerup', (e) => this.choose(e));
+    canvas.addEventListener('pointercancel', () => {
+      this.following = false;
+      this.aim(null);
+    });
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
       // A hidden tab gets no animation frames; finish everything so the game never stalls.
@@ -228,6 +274,7 @@ export class BoardView {
     this.climb?.dispose();
     this.climb = null;
     this.yardMats = [];
+    this.homeStars = [];
     for (const row of this.tokens) for (const t of row) t.userData.ring.visible = false;
     if (typeof want === 'number') {
       this.layout = LAYOUT[want];
@@ -301,8 +348,12 @@ export class BoardView {
 
     const yardGeo = round ? new THREE.CylinderGeometry(2.05, 2.05, 0.2, 48) : new RoundedBoxGeometry(5.72, 0.2, 5.72, 4, 0.1);
     const panelGeo = round ? new THREE.CylinderGeometry(1.64, 1.64, 0.05, 48) : new RoundedBoxGeometry(4.5, 0.05, 4.5, 3, 0.02);
-    const padGeo = new THREE.CylinderGeometry(round ? 0.46 : 0.5, round ? 0.46 : 0.5, 0.04, 40);
+    const padGeo = new THREE.CylinderGeometry(round ? 0.56 : 0.78, round ? 0.56 : 0.78, 0.04, 48);
     this.yardMats = [];
+    this.homeStars = [];
+    const homeStar = starGeometry(0.46, 0.2);
+    const gold = new THREE.MeshStandardMaterial({ color: '#ffc21a', roughness: 0.25, emissive: '#ff9d00', emissiveIntensity: 0.35 });
+    const white = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 });
     for (let seat = 0; seat < L.arms; seat++) {
       const yardMat = new THREE.MeshStandardMaterial({
         color: SEAT_COLORS[seat],
@@ -313,7 +364,15 @@ export class BoardView {
       this.yardMats.push(yardMat);
       add(yardGeo, yardMat, W(L.yard[seat], 0.1));
       add(panelGeo, ivory, W(L.yard[seat], 0.215));
-      for (const pad of L.pads[seat]) add(padGeo, seatMats[seat], W(pad, 0.25));
+      for (const pad of L.pads[seat]) this.keepShape(add(padGeo, seatMats[seat], W(pad, 0.25)));
+      this.homeStars.push(
+        L.pads[seat].map((pad) => {
+          const star = add(homeStar, seat === YELLOW ? white : gold, W(pad, 0.285));
+          star.visible = false;
+          this.keepShape(star);
+          return star;
+        }),
+      );
 
       // Centre triangle for this seat's finished tokens.
       const [a, b, c] = L.wedge[seat];
@@ -346,6 +405,18 @@ export class BoardView {
     const bodyGeo = new THREE.LatheGeometry(profile, 36);
     const ringGeo = new THREE.TorusGeometry(0.46, 0.05, 10, 40);
     const lockGeo = new THREE.TorusGeometry(0.4, 0.035, 8, 36);
+    // A white foot under every piece, so that a red one is seen on a red square.
+    const footGeo = new THREE.CylinderGeometry(0.43, 0.45, 0.05, 36);
+    const footMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+    const crownGeo = crownGeometry();
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: '#ffc21a',
+      roughness: 0.25,
+      metalness: 0.3,
+      emissive: '#ff9d00',
+      emissiveIntensity: 0.4,
+      side: THREE.DoubleSide,
+    });
     const lockMat = new THREE.MeshBasicMaterial({ color: '#ffd24a' });
     const bubbleGeo = new THREE.SphereGeometry(0.62, 24, 16);
     const bubbleMat = new THREE.MeshStandardMaterial({
@@ -384,8 +455,14 @@ export class BoardView {
         lock.rotation.x = Math.PI / 2;
         lock.position.y = 0.03;
         lock.visible = false;
-        group.add(body, ring, bubble, lock);
-        group.userData = { seat, token: i, ring, bubble, lock };
+        const foot = new THREE.Mesh(footGeo, footMat);
+        foot.position.y = 0.01;
+        foot.receiveShadow = true;
+        const crown = new THREE.Mesh(crownGeo, crownMat);
+        crown.position.y = 1.06;
+        crown.visible = false;
+        group.add(body, foot, ring, bubble, lock, crown);
+        group.userData = { seat, token: i, ring, bubble, lock, crown };
         this.keepShape(group);
         this.scene.add(group);
         row.push(group);
@@ -577,7 +654,10 @@ export class BoardView {
       for (let i = 0; i < TOKENS; i++) {
         const p = this.pos[seat][i];
         if (p < 0 || p === L.home) {
-          out.set(this.tokens[seat][i], { at: W(spot(L, seat, p, i), groundY(L, p)), scale: p < 0 ? 1 : 0.62 });
+          out.set(this.tokens[seat][i], {
+            at: W(spot(L, seat, p, i), groundY(L, p)),
+            scale: p < 0 ? this.piece * YARD_SIZE[L.arms] : HOME_SIZE,
+          });
           continue;
         }
         const key = p <= L.lastTrack ? `t${absIndex(L, seat, p)}` : `h${seat}:${p}`;
@@ -589,11 +669,12 @@ export class BoardView {
       group.forEach(([seat, i], k) => {
         const at = W(spot(L, seat, this.pos[seat][i], i), 0.14);
         if (group.length > 1) {
-          const angle = (k / group.length) * Math.PI * 2 + Math.PI / 4;
+          // Two stand one behind the other as the player sees them, since that is the way the squares are long.
+          const angle = (k / group.length) * Math.PI * 2 + Math.PI / 2 - this.azimuthTarget + (group.length > 2 ? Math.PI / 4 : 0);
           at.x += Math.cos(angle) * 0.24;
           at.z += Math.sin(angle) * 0.24;
         }
-        out.set(this.tokens[seat][i], { at, scale: group.length > 1 ? 0.7 : 1 });
+        out.set(this.tokens[seat][i], { at, scale: this.piece * (group.length > 2 ? 0.66 : group.length > 1 ? 0.78 : 1) });
       });
     }
     return out;
@@ -624,6 +705,7 @@ export class BoardView {
   }
 
   private placeAll(): void {
+    this.aim(null);
     // In Snakes & Ladders each player has one pawn; the other three stay in the box.
     for (const seat of ALL_SEATS) {
       for (const [i, t] of this.tokens[seat].entries()) t.visible = this.active.has(seat) && (!this.climb || i === 0);
@@ -632,6 +714,22 @@ export class BoardView {
       token.position.copy(slot.at);
       token.scale.setScalar(slot.scale);
       token.rotation.set(0, 0, 0);
+    }
+    this.showHome();
+  }
+
+  /** Crown the tokens that are home, and put a star where each of them stood in the yard. */
+  private showHome(): void {
+    for (const seat of ALL_SEATS) {
+      for (let i = 0; i < TOKENS; i++) {
+        const home = !this.climb && this.active.has(seat) && this.pos[seat][i] === this.layout.home;
+        this.tokens[seat][i].userData.crown.visible = home;
+        const star = this.homeStars[seat]?.[i];
+        if (star) {
+          star.visible = home;
+          star.scale.setScalar(1);
+        }
+      }
     }
   }
 
@@ -681,12 +779,13 @@ export class BoardView {
   startGame(state: AnyState, viewSeat: number): void {
     this.flushTweens();
     for (const abs of [...this.tiles.keys()]) this.removeTile(abs);
-    this.setBoard(isSnakes(state) ? state.mode : state.arms);
     this.menuMode = false;
     this.active = new Set(state.players.map((p) => p.seat));
     // In Ludo each player looks along their own arm, with their yard to its left. A Snakes & Ladders board has
     // one right way up, with square 1 nearest the player, whoever is looking.
     this.azimuthTarget = isSnakes(state) ? 0 : -Math.PI / 2 - viewSeat * ((2 * Math.PI) / state.arms);
+    this.setBoard(isSnakes(state) ? state.mode : state.arms);
+    for (const star of this.homeStars.flat()) star.rotation.y = this.azimuthTarget;
     // Rotate the short way round from wherever the menu orbit left the camera.
     this.azimuth =
       this.azimuthTarget + Math.atan2(Math.sin(this.azimuth - this.azimuthTarget), Math.cos(this.azimuth - this.azimuthTarget));
@@ -757,7 +856,10 @@ export class BoardView {
     }
   }
 
-  setPickable(seat: number, tokens: number[]): void {
+  /** The tokens that can be moved, and how many squares they would go. */
+  setPickable(seat: number, tokens: number[], steps = 0): void {
+    this.aim(null);
+    this.steps = steps;
     for (const token of this.pickable.values()) {
       token.userData.ring.visible = false;
       token.position.y = token.userData.baseY;
@@ -816,12 +918,8 @@ export class BoardView {
         return this.hop(e.seat, e.token, e.from, e.to, !!e.dash);
       case 'capture':
         return this.sendHome(e.seat, e.token);
-      case 'home': {
-        const token = this.tokens[e.seat][e.token];
-        this.burst(token.position.clone().setY(0.8), [SEAT_COLORS[e.seat], '#ffffff', '#ffe066'], 40, 4);
-        sfx.home();
-        return this.wait(260);
-      }
+      case 'home':
+        return this.homecoming(e.seat, e.token);
       case 'power': {
         const token = this.tokens[e.seat][e.token];
         this.burst(token.position.clone().setY(0.6), [POWER_COLORS[e.kind], '#ffffff'], 26, 3);
@@ -855,11 +953,13 @@ export class BoardView {
       case 'win':
         this.turnSeat = -1;
         sfx.win();
-        for (let i = 0; i < 6; i++) {
-          const at = new THREE.Vector3((Math.random() - 0.5) * 10, 4 + Math.random() * 2, (Math.random() - 0.5) * 10);
-          this.burst(at, [...e.seats.map((s) => SEAT_COLORS[s]), '#ffffff', '#ffe066'], 60, 6);
+        // One throw of paper after another, from all over the board.
+        for (let i = 0; i < 5; i++) {
+          const at = new THREE.Vector3((Math.random() - 0.5) * 9, 0.6, (Math.random() - 0.5) * 9);
+          confetti(this.stage, at, [...e.seats.map((s) => SEAT_COLORS[s]), '#ffffff', '#ffcf3f'], 70, 7);
+          await this.wait(230);
         }
-        return this.wait(900);
+        return this.wait(700);
     }
   }
 
@@ -902,6 +1002,68 @@ export class BoardView {
     await this.wait(240);
   }
 
+  /** For the decorations (party.ts). */
+  private stage: Stage = {
+    scene: this.scene,
+    run: (ms, fn, ease) => this.tween(ms, fn, ease),
+    keepShape: (object) => this.keepShape(object),
+  };
+
+  /**
+   * A token comes home: it is lifted to the middle of the board, light and
+   * paper go up round it, it is crowned, and it takes its place among the
+   * others that are home. The player has worked for this; it is the one
+   * moment of the game that is allowed to take its time.
+   */
+  private async homecoming(seat: number, i: number): Promise<void> {
+    const token = this.tokens[seat][i];
+    const color = SEAT_COLORS[seat];
+    const from = token.position.clone();
+    const size = token.scale.x;
+    const peak = new THREE.Vector3(0, 1.5, 0);
+    const big = this.piece * 2.3;
+    token.userData.lock.visible = token.userData.bubble.visible = false;
+    sfx.rise();
+    await this.tween(460, (k) => {
+      token.position.lerpVectors(from, peak, k);
+      token.position.y += Math.sin(Math.PI * k) * 1.4;
+      token.scale.setScalar(size + (big - size) * k);
+      token.rotation.y = Math.PI * 4 * k;
+    });
+    token.userData.crown.visible = true;
+    sfx.home();
+    const middle = new THREE.Vector3(0, 0.32, 0);
+    beam(this.stage, middle, color, 1250);
+    ripple(this.stage, middle, color, 8, 900);
+    confetti(this.stage, peak, [color, '#ffffff', '#ffcf3f', color], 90, 6);
+    void this.wait(170).then(() => ripple(this.stage, middle, '#ffcf3f', 6, 800));
+    await this.tween(
+      720,
+      (k) => {
+        token.position.y = peak.y + Math.sin(Math.PI * k) * 0.5;
+        token.rotation.y = Math.PI * 2 * k;
+        token.scale.setScalar(big * (1 + 0.12 * Math.sin(Math.PI * k)));
+      },
+      easeInOut,
+    );
+    this.pos[seat][i] = this.layout.home;
+    const to = W(spot(this.layout, seat, this.layout.home, i), groundY(this.layout, this.layout.home));
+    const above = token.position.clone();
+    await this.tween(340, (k) => {
+      token.position.lerpVectors(above, to, k);
+      token.position.y += Math.sin(Math.PI * k) * 0.9;
+      token.scale.setScalar(big + (HOME_SIZE - big) * k);
+    });
+    token.rotation.y = 0;
+    ripple(this.stage, to.clone().setY(0.32), '#ffffff', 1.4, 380);
+    // And its star lights up in the yard.
+    const star = this.homeStars[seat]?.[i];
+    if (star) {
+      star.visible = true;
+      await this.tween(260, (k) => star.scale.setScalar(Math.max(0.001, k + Math.sin(Math.PI * k) * 0.7)), easeOut);
+    }
+  }
+
   private async hop(seat: number, i: number, from: number, to: number, dash: boolean): Promise<void> {
     const L = this.layout;
     const token = this.tokens[seat][i];
@@ -909,22 +1071,32 @@ export class BoardView {
     const steps: number[] = [];
     if (from < 0) steps.push(0);
     else for (let p = from + 1; p <= to; p++) steps.push(p);
+    // The last step, into the middle, is a moment of its own (see homecoming).
+    const arrives = to === L.home;
+    if (arrives) steps.pop();
     for (const p of steps) {
       const a = token.position.clone();
       const b = W(spot(L, seat, p, i), groundY(L, p));
       const scale = token.scale.x;
-      const target = p === L.home ? 0.62 : 1;
+      const target = this.piece;
       await this.tween(
         dash ? 70 : 125,
         (k) => {
           token.position.lerpVectors(a, b, k);
-          token.position.y += Math.sin(Math.PI * k) * (from < 0 ? 1.1 : 0.5);
-          token.scale.setScalar(scale + (target - scale) * k);
+          const air = Math.sin(Math.PI * k);
+          token.position.y += air * (from < 0 ? 1.4 : 0.6);
+          // Long in the air and broad on the ground, as a thing with some life in it.
+          const at = scale + (target - scale) * k;
+          const give = k < 0.15 || k > 0.85 ? -0.1 : air * 0.12;
+          token.scale.set(at * (1 - give / 2), at * (1 + give), at * (1 - give / 2));
         },
         linear,
       );
+      token.scale.setScalar(target);
       sfx.tick(p);
     }
+    if (arrives) return;
+    ripple(this.stage, token.position.clone().setY(0.2), SEAT_COLORS[seat], from < 0 ? 1.8 : 0.9, from < 0 ? 520 : 360);
     this.pos[seat][i] = to;
     await this.settle();
   }
@@ -1000,7 +1172,7 @@ export class BoardView {
       token.position.lerpVectors(from, to, k);
       token.position.y += Math.sin(Math.PI * k) * 3;
       token.rotation.z = Math.PI * 2 * k;
-      token.scale.setScalar(scale + (1 - scale) * k);
+      token.scale.setScalar(scale + (this.piece - scale) * k);
     });
     token.rotation.z = 0;
     token.userData.bubble.visible = false;
@@ -1063,6 +1235,8 @@ export class BoardView {
   }
 
   private frame(now: number): void {
+    // How many frames of a screen at 60 a second this one stands for, so that a slow phone takes larger steps and not longer.
+    const frames = Math.min(15, Math.max(0, (now - this.lastFrame) * 0.06));
     this.lastFrame = now;
     this.stepTweens(now);
     // Nothing of the table can be seen: a phone that draws it all the same only grows warm.
@@ -1071,16 +1245,18 @@ export class BoardView {
     const beat = now / 1000;
     for (const token of this.pickable.values()) {
       const bounce = Math.abs(Math.sin(beat * 5));
-      token.position.y = token.userData.baseY + bounce * 0.2;
-      token.userData.ring.scale.setScalar(1 + bounce * 0.25);
+      const lifted = token === this.aimed;
+      token.position.y = token.userData.baseY + (lifted ? 0.5 : bounce * 0.2);
+      token.userData.ring.scale.setScalar(1 + bounce * (lifted ? 0.4 : 0.25));
     }
+    if (this.landing.visible) this.landing.scale.setScalar(1.05 + 0.2 * Math.sin(beat * 9));
     if (this.diceActive) {
       this.dice.position.y = this.diceHome(this.diceSeat).y + Math.abs(Math.sin(beat * 4)) * 0.3;
       this.dice.scale.setScalar(1.08 + Math.sin(beat * 8) * 0.05);
     }
     this.yardMats.forEach((m, seat) => {
       const target = seat === this.turnSeat ? 0.28 + Math.sin(beat * 4) * 0.14 : 0;
-      m.emissiveIntensity += (target - m.emissiveIntensity) * 0.15;
+      m.emissiveIntensity += (target - m.emissiveIntensity) * (1 - 0.85 ** frames);
     });
     if (this.climb) {
       // A ring under the pawn of whoever is to roll: there are no yards here to light up.
@@ -1098,8 +1274,8 @@ export class BoardView {
     }
 
     const goal = this.azimuthTarget + (this.menuMode ? MENU_SWAY * Math.sin(beat * 0.5) : 0);
-    this.azimuth += (goal - this.azimuth) * 0.08;
-    this.shake *= 0.88;
+    this.azimuth += (goal - this.azimuth) * (1 - 0.92 ** frames);
+    this.shake *= 0.88 ** frames;
     // The fit is for a board square to the screen. A square board seen at an angle
     // is wider, so the camera backs off while it turns and nothing leaves the screen.
     const turned = this.azimuth - this.azimuthTarget;
@@ -1203,6 +1379,11 @@ export class BoardView {
     // The frame loop sets the camera up, since the board grows taller as it turns to face the player.
     this.stretched = NaN;
     this.climb?.paint(stretch);
+    const piece = 1 + (PIECE_GROWTH * (stretch - 1)) / (TALLEST - 1);
+    if (piece !== this.piece) {
+      this.piece = piece;
+      if (!this.tweens.size) this.placeAll();
+    }
 
     // Where the board will be once it has come to rest, for the panels to sit against.
     const toPixels = (y: number) => ((1 - y) / 2) * h;
@@ -1233,8 +1414,10 @@ export class BoardView {
   }
 
   /**
-   * A tap picks the nearest token that can move, if it lands close enough to
-   * one. When it is the player's turn to roll, a tap anywhere rolls: the die
+   * A finger put down lifts the nearest token that can move and shows where it
+   * would land; sliding to another lifts that one instead, and raising the
+   * finger moves it. Away from all of them, nothing is moved. A tap that falls
+   * between two lifts the nearer one and waits for a second tap. When it is the player's turn to roll, a tap anywhere rolls: the die
    * itself is far smaller than a finger. On a Snakes & Ladders board a tap
    * at any other time is a look at the square under it.
    */
@@ -1249,25 +1432,76 @@ export class BoardView {
       if (square) this.onSquare?.(square, e.clientY - rect.top < rect.height / 2);
       return;
     }
-    let nearest: THREE.Group | null = null;
-    let nearestGap = TAP_RADIUS;
-    const point = new THREE.Vector3();
-    for (const token of this.pickable.values()) {
-      // Aim at the middle of the piece, not at its foot.
-      point
-        .copy(token.position)
-        .setY(token.position.y + (0.45 * token.scale.x) / (this.stretched || 1))
-        .project(this.camera);
-      const gap = Math.hypot(
-        ((point.x + 1) / 2) * rect.width - (e.clientX - rect.left),
-        ((1 - point.y) / 2) * rect.height - (e.clientY - rect.top),
-      );
-      if (gap < nearestGap) {
-        nearestGap = gap;
-        nearest = token;
-      }
+    if (!this.pickable.size) return;
+    const { token, sure } = this.under(e);
+    // The second tap on the one that is lifted says that it was meant.
+    if (this.unsure && token === this.aimed) {
+      this.unsure = false;
+      return;
     }
-    if (nearest) this.onToken?.(nearest.userData.seat, nearest.userData.token);
+    this.aim(token);
+    this.unsure = !sure;
+    this.following = sure;
+    // So that the finger is followed wherever it goes before it is raised.
+    if (token) this.canvas.setPointerCapture(e.pointerId);
+  }
+
+  /** The finger is raised: the token under it is the player's choice, unless the tap fell between two. */
+  private choose(e: PointerEvent): void {
+    this.following = false;
+    const token = this.aimed;
+    if (!token || this.unsure) return;
+    const under = this.under(e).token;
+    this.aim(null);
+    if (under === token) this.onToken?.(token.userData.seat, token.userData.token);
+  }
+
+  /** Lift a token and mark the square it would go to, or put down the one that is lifted. */
+  private aim(token: THREE.Group | null): void {
+    if (token === this.aimed && token) return;
+    this.aimed?.scale.multiplyScalar(1 / LIFTED);
+    token?.scale.multiplyScalar(LIFTED);
+    this.aimed = token;
+    if (!token) {
+      this.unsure = false;
+      this.landing.visible = false;
+      return;
+    }
+    const { seat, token: i } = token.userData;
+    const at = this.pos[seat][i];
+    const to = at < 0 ? 0 : Math.min(at + this.steps, this.layout.home);
+    this.landing.position.copy(W(spot(this.layout, seat, to, i), 0.24));
+    // In the player's colour, except on a square that already is.
+    this.landing.material.color.set(to === 0 || to > this.layout.lastTrack ? '#ffffff' : SEAT_COLORS[seat]);
+    this.landing.visible = this.steps > 0;
+  }
+
+  /**
+   * The token nearest to a point of the screen among those that can move, and
+   * whether it was clearly that one. Tokens on the same square, or waiting in
+   * the yard, are as good as each other, so between them there is no doubt.
+   */
+  private under(e: PointerEvent): { token: THREE.Group | null; sure: boolean } {
+    const rect = this.canvas.getBoundingClientRect();
+    const point = new THREE.Vector3();
+    const near = [...this.pickable.values()]
+      .map((token) => {
+        // Aim at the middle of the piece, not at its foot, and at where it stands when it is not lifted.
+        point
+          .copy(token.position)
+          .setY(token.userData.baseY + (0.45 * token.scale.x) / (this.stretched || 1) / (token === this.aimed ? LIFTED : 1))
+          .project(this.camera);
+        const gap = Math.hypot(
+          ((point.x + 1) / 2) * rect.width - (e.clientX - rect.left),
+          ((1 - point.y) / 2) * rect.height - (e.clientY - rect.top),
+        );
+        return { token, gap, at: this.pos[token.userData.seat][token.userData.token] };
+      })
+      .filter(({ gap }) => gap < TAP_RADIUS)
+      .sort((a, b) => a.gap - b.gap);
+    if (!near.length) return { token: null, sure: true };
+    const other = near.find(({ at }) => at !== near[0].at);
+    return { token: near[0].token, sure: !other || other.gap - near[0].gap >= TAP_DOUBT };
   }
 }
 

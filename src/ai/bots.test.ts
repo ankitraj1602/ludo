@@ -72,7 +72,6 @@ describe('the cast', () => {
       const p = CAST[id];
       for (const text of [p.name, ...Object.values(en.cast[id])]) expect(text.length, id).toBeGreaterThan(0);
       expect(p.name.length, id).toBeLessThanOrEqual(8);
-      for (const score of Object.values(p.traits)) expect(score >= 1 && score <= 5, id).toBe(true);
       for (const level of LEVEL_IDS) expect(characterOf(id, level).depth, `${id} ${level}`).toBeGreaterThanOrEqual(0);
     }
     expect(new Set(BOT_IDS.map((id) => CAST[id].name)).size).toBe(BOT_IDS.length);

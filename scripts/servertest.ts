@@ -30,6 +30,9 @@ import {
 } from '../src/table/protocol';
 import { TIMING } from '../src/table/table';
 
+/** A phone speaks a little after the time, as the app does (src/online/client.ts): a timer can fire before the server's clock is there. */
+const TICK_MARGIN = 250;
+
 const SERVER = (process.argv[2] ?? 'ws://localhost:8787').replace(/\/+$/, '');
 /**
  * A real server cuts a connection that sends faster than any phone could (MESSAGE_LIMIT in
@@ -439,7 +442,7 @@ async function main(): Promise<void> {
     const a = await new Phone('Alone').connect('play/table');
     const lobby = (await a.have('lobby')).lobby;
     console.log(`  waiting ${Math.round((lobby.waitMs ?? 0) / 1000)} s for the table to give up…`);
-    await sleep(lobby.waitMs ?? 0);
+    await sleep((lobby.waitMs ?? 0) + TICK_MARGIN);
     a.say({ t: 'tick' });
     await a.next(['alone'], 3000);
     check('the player is sent to play against computer players on their own phone', true);
@@ -455,7 +458,7 @@ async function main(): Promise<void> {
     const b = await new Phone('Ravi').connect('play/snakes');
     await b.have('lobby');
     console.log(`  waiting ${Math.round((lobby.waitMs ?? 0) / 1000)} s for the table to start with the two who came…`);
-    await sleep(lobby.waitMs ?? 0);
+    await sleep((lobby.waitMs ?? 0) + TICK_MARGIN);
     const starting = Promise.all([a, b].map((p) => p.next(['start'], 5000)));
     a.say({ t: 'tick' });
     const [start] = await starting;

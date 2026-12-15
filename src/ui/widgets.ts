@@ -10,7 +10,7 @@ import { m } from '../i18n';
 import { kindOf, type LastGame, type Restored } from '../kept';
 import { canShare, share } from '../platform';
 import { playerName } from '../player';
-import { type About, cleanName, FAMILIES, type FaceId, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
+import { cleanName, type FaceId, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { personPicture } from './art/people';
 import { type Child, h, store } from './dom';
@@ -63,43 +63,38 @@ export function counts(played: number, won: number): HTMLElement {
 
 /** A button with its word, and before the word a drawing of what it does, if it is given one. */
 /**
- * How many games a person has played against people, won and lost, for each of
- * the two games: a drawing and a word over each column, a drawing and the name
- * of the game before each row. What has yet to come from the server shows as
- * dots until it does.
+ * The card about a player: their picture, their name, one line, and two
+ * numbers. The same for a person and for a computer player, and all there is.
  */
-export function aboutTable(about: About | Promise<About | null>): HTMLElement {
-  const cells = FAMILIES.map(() => [0, 1, 2].map(() => h('td', {}, '…')));
-  const node = h(
-    'table',
-    { class: 'about' },
-    h('caption', {}, m.person.record),
-    h(
-      'tr',
-      {},
-      h('td', {}),
-      ...(
-        [
-          ['die', m.me.played],
-          ['trophy', m.me.won],
-          ['cross', m.me.lost],
-        ] as const
-      ).map(([picture, word]) => h('th', { scope: 'col' }, icon(picture), word)),
-    ),
-    ...FAMILIES.map((family, i) => h('tr', {}, h('th', { scope: 'row' }, icon(GAME_ICONS[family]), m.games[family]), ...cells[i])),
-  );
-  const show = (known: About | null): void => {
-    if (!known) return node.replaceChildren(h('caption', {}, m.person.failed));
-    FAMILIES.forEach((family, i) => {
-      const [played, won] = known[family];
-      [played, won, played - won].forEach((n, j) => {
-        cells[i][j].textContent = String(Math.max(0, n));
-      });
-    });
+export function playerCard(picture: Node, name: string, color: string | null, known: Card | Promise<Card | null>): HTMLElement {
+  const line = h('p', { class: 'line' }, '…');
+  const number = (word: string) => {
+    const value = h('b', {}, '…');
+    return { value, node: h('div', {}, value, h('span', {}, word)) };
   };
-  if (about instanceof Promise) void about.then(show);
-  else show(about);
-  return node;
+  const played = number(m.me.played);
+  const won = number(m.me.won);
+  const show = (card: Card | null): void => {
+    line.textContent = card ? card.line : m.person.failed;
+    played.value.textContent = card ? String(card.played) : '–';
+    won.value.textContent = card ? String(card.won) : '–';
+  };
+  if (known instanceof Promise) void known.then(show);
+  else show(known);
+  return h(
+    'div',
+    { class: 'player-card', style: color ? `--c:${color}` : '' },
+    h('div', { class: 'avatar' }, picture),
+    h('h2', {}, name),
+    line,
+    h('div', { class: 'numbers' }, played.node, won.node),
+  );
+}
+
+export interface Card {
+  line: string;
+  played: number;
+  won: number;
 }
 
 /**

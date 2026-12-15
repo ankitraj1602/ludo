@@ -23,14 +23,8 @@ import type { ArtId } from '../view/art';
 export interface CastText {
   /** Short name shown beside the board. */
   name: string;
-  fullName: string;
+  /** Who they are, in three or four words. */
   title: string;
-  from: string;
-  /** Who they are. */
-  story: string;
-  /** How they play, in a line. */
-  style: string;
-  quote: string;
   /** What they say after winning, and after losing. */
   win: string;
   lose: string;
@@ -82,96 +76,49 @@ const art: Record<ArtId, string> = {
 const cast: Record<BotId, CastText> = {
   dadi: {
     name: 'Dadi',
-    fullName: 'Kamla “Dadi” Sharma',
     title: 'The Guardian',
-    from: 'Jaipur, India',
-    story:
-      'Has played every evening since 1962 on a cloth board her mother stitched. She raised four children and eleven grandchildren, and has not let one of them win.',
-    style: 'Keeps her tokens in pairs and on the stars, and waits for you to get impatient.',
-    quote: 'The goti that hurries goes home crying.',
     win: 'Come back after you have eaten something, beta.',
     lose: 'Hm. Who taught you that? I did, probably.',
   },
   rocky: {
     name: 'Rocky',
-    fullName: 'Rakesh “Rocky” Gill',
     title: 'The Hunter',
-    from: 'Ludhiana, India',
-    story:
-      'A delivery rider who plays at red lights and between orders. He counts a good game by the tokens he sent home, not by whether he won.',
-    style: 'Chases anything within reach and remembers who captured him.',
-    quote: 'Why run when you can chase?',
     win: 'Too slow, my friend. Too slow.',
     lose: 'I know where your tokens live.',
   },
   mei: {
     name: 'Meera',
-    fullName: 'Meera Krishnan',
     title: 'The Racer',
-    from: 'Bengaluru, India',
-    story:
-      'A speedcubing finalist who times everything, including this game. She believes any match longer than eight minutes is a design flaw.',
-    style: 'Sprints one token home at a time and accepts the risk.',
-    quote: 'Safe squares are for people with time.',
     win: 'New personal best.',
     lose: 'Again. I was not warmed up.',
   },
   prof: {
     name: 'Prof',
-    fullName: 'Professor S. Venkat Iyer',
     title: 'The Strategist',
-    from: 'Chennai, India',
-    story:
-      'Teaches probability and has logged every roll he has made since 2009. The spreadsheet says the dice owe him nothing, and he has made his peace with that.',
-    style: 'Weighs every outcome of the next roll and rarely shows what he is planning.',
-    quote: 'There is no luck, only odds you did not check.',
     win: 'As expected, within one standard deviation.',
     lose: 'An outlier. I will add you to the spreadsheet.',
   },
   jinx: {
     name: 'Jinx',
-    fullName: 'Jai “Jinx” D’Souza',
     title: 'The Trickster',
-    from: 'Goa, India',
-    story:
-      'The youngest at the table. He does card tricks at every birthday party in his lane, and learned early that people watch the wrong hand. He changes plans often, and sometimes announces one he has no intention of following.',
-    style: 'Switches between hunting, hiding and racing. His tells are not always true.',
-    quote: 'Watch this hand. No, the other one.',
     win: 'And for my next trick…',
     lose: 'You were not supposed to see that.',
   },
   viktor: {
     name: 'Bikash',
-    fullName: 'Bikash Mukherjee',
     title: 'The Avenger',
-    from: 'Kolkata, India',
-    story:
-      'A retired chess coach and park-bench regular. He is polite and patient, and he keeps a small notebook with the name of everyone who has ever captured him.',
-    style: 'Plays quietly until you capture him. After that you are the only player he sees.',
-    quote: 'I forgive. The notebook does not.',
     win: 'A pleasure. Your name comes out of the notebook.',
     lose: 'Noted.',
   },
   captain: {
     name: 'Captain',
-    fullName: 'Captain Leela Menon',
     title: 'The Leveller',
-    from: 'Kochi, India',
-    story: 'Thirty years on cargo ships, where the crew had one rule: whoever is winning buys dinner. Nobody was allowed to win for long.',
-    style: 'Always turns on whoever is in front, however friendly they were a moment ago.',
-    quote: 'The tallest mast catches the wind first.',
     win: 'Dinner is on me, then.',
     lose: 'You were ahead too long. My mistake.',
   },
   bruno: {
     name: 'Bunty',
-    fullName: 'Balwinder “Bunty” Singh',
     title: 'The Gambler',
-    from: 'Delhi, India',
-    story:
-      'Plays the dhol at every wedding in his part of the city. He brings every token out to dance and leaves them in the open. It works about one night in three, and those are the nights he talks about.',
-    style: 'Floods the board and takes risks nobody else would.',
-    quote: 'If it is not risky, it is not a party.',
     win: 'Did you hear that? That was the dhol.',
     lose: 'Worth it. Same again?',
   },
@@ -344,12 +291,7 @@ export const en = {
   },
 
   profile: {
-    how: 'How they play',
-    traits: { attack: 'Attack', defence: 'Defence', speed: 'Speed', guile: 'Guile' },
-    outOf5: (n: number) => `${n} out of 5`,
-    record: 'Your record',
-    tally: (won: number, name: string, lost: number, played: number) => `you won ${won}, ${name} won ${lost}, of ${played}`,
-    unplayed: 'not played yet',
+    against: (name: string) => `Your games against ${name}`,
   },
 
   game: {
@@ -361,7 +303,6 @@ export const en = {
     takeOutNote: 'Their pieces come off the board. The others play on.',
     computerPlays: 'Computer plays for them',
     awayHost: (name: string) => `${name} is away. Tap their picture to take them out.`,
-    removeTitle: (name: string) => `Take ${name} out of the game?`,
     removeText:
       'A computer player is playing for them. Taken out, their pieces come off the board and they cannot come back into this game.',
     remove: 'Take out',
@@ -393,8 +334,17 @@ export const en = {
 
   /** What is shown of another person at the table: how many games, in the words of `me`. */
   person: {
-    record: 'Online games',
     failed: 'The record did not load. Try again.',
+    /** The one line about a player, worked out from how they have done (about.ts). */
+    lines: {
+      first: 'New at the table',
+      starter: 'Just getting started',
+      strong: 'Hard to beat',
+      veteran: 'Has played for ages',
+      snakes: 'Loves Snakes & Ladders',
+      ludo: 'Loves Ludo',
+      steady: 'Enjoys a good game',
+    },
   },
 
   /** What a player says yes to before their first game with people on other phones, and again every few months. */
@@ -433,27 +383,19 @@ export const en = {
     soundOff: 'Sound off',
     mute: 'Block',
     unmute: 'Unblock',
-    muteNote: 'No voice notes or reactions from them, in this game or any later one.',
     report: 'Report',
-    reportNote: 'For a name or a voice note that should not be here. They are not told who reported them.',
     reported: 'Report sent',
     hearing: { everyone: 'Everyone', friends: 'Friends only', nobody: 'Nobody' },
     mutedTitle: 'Blocked players',
   },
 
   hud: {
-    chance: 'Estimated chance of winning',
-    speed: 'Animation speed',
-    sound: 'Sound',
+    menu: 'Menu',
+    slow: 'Normal speed',
+    fast: 'Fast',
     leave: 'Leave',
     reactions: 'Reactions',
-    teamA: 'Team A',
-    teamB: 'Team B',
-    online: 'Online',
-    you: 'You',
-    onThisPhone: 'On this phone',
     left: 'Left the game',
-    leftStamp: 'LEFT',
     connecting: 'Connecting…',
     covering: 'Computer is playing',
     youWin: 'You win!',

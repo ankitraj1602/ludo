@@ -4,7 +4,7 @@
 
 import { Bot, type BotMemory, type Choice, characterOf, type Level } from './ai/bots';
 import type { BotId } from './ai/cast';
-import { type Action, currentPlayer, DASH_STEPS, type GameState } from './engine/game';
+import { type Action, currentPlayer, DASH_STEPS, type GameState, homeCount } from './engine/game';
 import { type AnyEvent, type AnyState, hasLeft, isSnakes, ofLudo, type PlayId, play, seatOnTurn } from './engine/play';
 import { TRACKS } from './engine/snakes';
 import { buzz } from './haptics';
@@ -312,7 +312,7 @@ export class Session {
       if (!this.alive) return;
       if (pause > 0) await sleep(Math.min(pause, 3000) / this.view.speed);
       if (!this.alive) return;
-      await this.view.play(result.events, result.state, (e) => this.onEvent(e));
+      await this.view.play(result.events, result.state, (e) => this.onEvent(e, result.state));
       if (!this.alive) return;
       for (const [seat, emoji] of reactions) this.emote(seat, emoji);
       this.hud.update(result.state);
@@ -344,7 +344,7 @@ export class Session {
     if (cards.some((card) => card.picture)) this.hud.peek(cards, link ? link.kind : null, high);
   }
 
-  private onEvent(e: AnyEvent): void {
+  private onEvent(e: AnyEvent, after: AnyState): void {
     const name = (seat: number) => this.seats.find((s) => s.seat === seat)?.name ?? '';
     if (e.type === 'roll') this.rolls[e.seat] = [...(this.rolls[e.seat] ?? []), e.value];
     else if (e.type === 'turn') this.hud.setTurn(e.seat);
@@ -358,6 +358,10 @@ export class Session {
     } else if (e.type === 'capture') {
       this.hud.toast(m.hud.captured(name(e.by), name(e.seat)));
       if (this.isLocalHuman(e.seat) || this.isLocalHuman(e.by)) buzz('hit');
+    } else if (e.type === 'home' && !isSnakes(after)) {
+      const player = after.players.find((p) => p.seat === e.seat);
+      if (player) this.hud.homecoming(e.seat, homeCount(after, player));
+      if (this.isLocalHuman(e.seat)) buzz('win');
     } else if (e.type === 'power')
       this.hud.toast(e.kind === 'shield' ? m.hud.shield : e.kind === 'dash' ? m.hud.dash(DASH_STEPS) : m.hud.bonus);
   }
@@ -397,7 +401,7 @@ export class Session {
         // Every legal token stands on the same square, so there is no real choice to make.
         this.timer = window.setTimeout(() => this.localInput({ type: 'move', token: s.legal[0] }), 280);
       } else {
-        this.view.setPickable(seat, s.legal);
+        this.view.setPickable(seat, s.legal, s.die ?? 0);
         this.hud.ask(seat, 'pick', tipFor(s, seat, 'pick'));
       }
     }

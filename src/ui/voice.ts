@@ -258,8 +258,8 @@ export class VoiceDesk {
 
   /**
    * What the player can do about the person in this seat: stop hearing them,
-   * and, if they are a stranger who has sent a voice note, report it. Buttons
-   * for a dialog; none for somebody the phone has no way to know again.
+   * and, if they are a stranger, report them. Two buttons side by side for a
+   * dialog; none for somebody the phone has no way to know again.
    */
   actions(seat: number, done: () => void): HTMLElement[] {
     const table = this.table;
@@ -279,7 +279,6 @@ export class VoiceDesk {
         '',
         muted ? 'sound' : 'mute',
       ),
-      h('p', { class: 'fine' }, m.voice.muteNote),
     ];
     if (table.strangers && !this.reported.has(seat)) {
       nodes.push(
@@ -297,10 +296,9 @@ export class VoiceDesk {
           '',
           'flag',
         ),
-        h('p', { class: 'fine' }, m.voice.reportNote),
       );
     }
-    return nodes;
+    return [h('div', { class: 'row small' }, ...nodes)];
   }
 }
 

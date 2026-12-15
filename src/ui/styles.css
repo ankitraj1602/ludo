@@ -1221,51 +1221,6 @@ select.input option {
   font-variant-numeric: tabular-nums;
 }
 
-.profile-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.profile-head h2 {
-  font-size: 19px;
-}
-.story {
-  font-size: 14px;
-  line-height: 1.5;
-}
-.quote {
-  font-size: 15px;
-  font-style: italic;
-  line-height: 1.4;
-  color: var(--accent);
-}
-.quote span {
-  font-style: normal;
-  color: var(--mute);
-  font-size: 13px;
-}
-.traits,
-.record {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 14px;
-  align-items: center;
-  font-size: 13px;
-}
-.bar {
-  display: flex;
-  gap: 4px;
-}
-.bar i {
-  flex: 1;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--raised);
-}
-.bar i.on {
-  background: var(--accent);
-}
-
 .code {
   display: flex;
   justify-content: center;
@@ -1324,17 +1279,67 @@ select.input option {
 
 /* -------------------------------------------------------------------- hud */
 
+/* The menu: one button between the two tags above the board, and what opens under it. */
 .topbar {
   position: absolute;
-  top: calc(10px + var(--safe-t));
-  left: 12px;
-  right: 12px;
-  display: flex;
-  gap: 8px;
+  top: calc(3px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
   pointer-events: none;
 }
-.topbar .spacer {
-  flex: 1;
+.topbar .tool {
+  width: 44px;
+  height: 40px;
+}
+.menu-veil {
+  position: fixed;
+  inset: -100vh -100vw;
+  pointer-events: auto;
+}
+.menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: 210px;
+  max-width: 88vw;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 14px 40px var(--shade);
+  pointer-events: auto;
+}
+.menu-list[hidden],
+.menu-veil[hidden] {
+  display: none;
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-row:active {
+  background: var(--raised-2);
+}
+.menu-row .glyph {
+  display: grid;
+  color: var(--accent);
 }
 /* A button that is a picture: the ones along the top of a game, and those beside the microphone. */
 .tool {
@@ -1377,95 +1382,90 @@ select.input option {
   font-weight: 700;
 }
 
+/* A player's tag: a small picture and a name, right against the board. hud.ts reserves the room for it. */
 .panel {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: 46vw;
-  padding: 5px 14px 5px 6px;
-  border-radius: 20px;
+  max-width: calc(50vw - 30px);
+  border-radius: 999px;
   background: var(--glass);
   border: 2px solid transparent;
   transition:
     border-color 0.2s,
-    box-shadow 0.2s,
-    opacity 0.2s;
-  opacity: 0.72;
+    box-shadow 0.2s;
   pointer-events: none;
 }
-/* Panels sit right against the board: one row below it, one or two rows above. hud.ts reserves the space. */
 .panel.tl,
-.panel.tr,
+.panel.tr {
+  bottom: calc(100% - var(--board-top) + 4px);
+}
+/* With six, the board is round: the two in the middle sit in the corners it leaves empty. */
 .panel.ml,
 .panel.mr {
-  bottom: calc(100% - var(--board-top) + 8px);
+  top: calc(var(--board-top) + 2px);
 }
 .panel.bl,
 .panel.br {
-  top: calc(var(--board-bottom) + 8px);
-}
-.six .panel.tl,
-.six .panel.tr {
-  bottom: calc(100% - var(--board-top) + 8px + 64px);
+  top: calc(var(--board-bottom) + 4px);
 }
 .panel.tl,
 .panel.ml,
 .panel.bl {
-  left: 10px;
+  left: 6px;
 }
 .panel.tr,
 .panel.mr,
 .panel.br {
-  right: 10px;
+  right: 6px;
+}
+.six .panel.ml,
+.six .panel.mr {
+  max-width: 34vw;
+}
+.who {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px 0 3px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+button.who {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.panel.tr .who,
+.panel.mr .who,
+.panel.br .who {
   flex-direction: row-reverse;
-  padding: 5px 6px 5px 14px;
-  text-align: right;
+  padding: 0 3px 0 12px;
 }
 .panel.active {
-  opacity: 1;
   border-color: var(--c);
-  box-shadow: 0 0 18px color-mix(in srgb, var(--c) 55%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--c) 60%, transparent);
 }
-.panel.away {
-  filter: grayscale(0.6);
+.panel.away .avatar {
+  filter: grayscale(0.7);
 }
-/* A player who has left: drained of colour, crossed out and stamped, so that nobody waits for them. */
-.panel.left {
-  opacity: 0.9;
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 16%, var(--canvas));
-}
-.panel.left .avatar,
-.panel.left .who {
+/* A player who has left: drained of colour and crossed out, so that nobody waits for them. */
+.panel.left .avatar {
   filter: grayscale(1);
-  opacity: 0.45;
+  opacity: 0.5;
 }
 .panel.left .name {
   text-decoration: line-through;
-}
-.panel.left .pips {
-  visibility: hidden;
-}
-.left-stamp {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%) rotate(-8deg);
-  white-space: nowrap;
-  padding: 3px 10px;
-  border-radius: 8px;
-  border: 2px solid var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, var(--canvas));
-  color: var(--danger);
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 1.5px;
-  animation: pop 0.25s ease;
+  opacity: 0.6;
 }
 .avatar {
-  width: 42px;
-  height: 42px;
+  width: 30px;
+  height: 30px;
   flex: none;
   border-radius: 50%;
   display: grid;
@@ -1473,130 +1473,164 @@ select.input option {
   background: var(--c);
   color: #fff;
   font-weight: 900;
-  font-size: 19px;
+  font-size: 15px;
 }
 /* With a picture in it, the seat's colour is the ring round it. */
 .avatar:has(> .portrait) {
   overflow: hidden;
   box-shadow: 0 0 0 2.5px var(--c, var(--line));
 }
-/* The picture of somebody on another phone takes taps too. */
-.avatar.person {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  font-weight: 900;
-  font-size: 19px;
-  cursor: pointer;
-  pointer-events: auto;
-}
-/* A bot's picture opens its profile. Only the picture takes taps, so the board under the panel stays reachable. */
-.avatar.bot {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  overflow: hidden;
-  cursor: pointer;
-  pointer-events: auto;
-  box-shadow: 0 0 0 2.5px var(--c);
-}
-/* The face of a computer player. It fills the round place it is put in. */
+/* The face of a player. It fills the round place it is put in. */
 .portrait {
   display: block;
   width: 100%;
   height: 100%;
 }
-.who {
-  min-width: 0;
-}
 .name {
-  font-weight: 800;
+  font-weight: 700;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sub {
-  font-size: 11px;
-  color: var(--mute);
-  white-space: nowrap;
+/* On the corner of the picture: a computer player has taken over, or the player is away, or gone. */
+.panel .mark {
+  position: absolute;
+  left: 22px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--canvas);
+  color: var(--accent);
 }
-.sub .ico {
-  width: 14px;
-  height: 14px;
-  margin: 0 3px -3px 0;
+.panel .mark[hidden] {
+  display: none;
 }
-.tr .sub .ico,
-.mr .sub .ico,
-.br .sub .ico {
-  margin: 0 0 -3px 3px;
+.panel .mark .ico {
+  width: 13px;
+  height: 13px;
 }
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
+.panel.left .mark {
+  color: var(--danger);
 }
-.tr .meta,
-.br .meta,
-.mr .meta {
+.panel.tr .mark,
+.panel.mr .mark,
+.panel.br .mark {
+  left: auto;
+  right: 22px;
+}
+/* In a game in teams: which of the two sides. */
+.panel .team {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 8px 0 -4px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--raised-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+.panel.tr,
+.panel.mr,
+.panel.br {
   flex-direction: row-reverse;
 }
-/* Six players: smaller pictures, so the panels leave more of the width to the board's corners. */
-.six .avatar {
-  width: 34px;
-  height: 34px;
-  font-size: 16px;
+.panel.tr .team,
+.panel.mr .team,
+.panel.br .team {
+  margin: 0 -4px 0 8px;
 }
-/* Wide enough: the top bar's buttons sit between the two top panels instead of above them. */
-@media (min-width: 560px) {
-  .topbar {
-    justify-content: center;
-  }
-  .topbar .spacer {
-    display: none;
-  }
+/* One more piece is home: whose, and how many that makes. */
+.homecoming {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--board-top) + 9%);
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 14px 22px 12px;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--canvas) 86%, transparent);
+  border: 3px solid var(--c);
+  box-shadow:
+    0 0 44px color-mix(in srgb, var(--c) 70%, transparent),
+    0 14px 40px var(--shade);
+  pointer-events: none;
+  animation: homecoming 2.3s ease both;
 }
-.pips {
+.homecoming .avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 30px;
+}
+.homecoming .stars {
   display: flex;
   gap: 4px;
 }
-.chance {
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--c);
-  font-variant-numeric: tabular-nums;
+.homecoming .stars .ico {
+  width: 30px;
+  height: 30px;
+  color: var(--mute);
+  opacity: 0.5;
 }
-.pips i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid var(--c);
+.homecoming .stars .on .ico {
+  color: #ffc21a;
+  fill: #ffc21a;
+  opacity: 1;
 }
-.pips i.on {
-  background: var(--c);
+.homecoming .stars .new .ico {
+  animation: newstar 0.7s cubic-bezier(0.3, 1.8, 0.5, 1) 0.75s both;
 }
-/* Snakes & Ladders: the number of the square the player's pawn stands on. */
-.pips b {
-  min-width: 24px;
-  padding: 0 5px;
-  border-radius: 7px;
-  background: var(--c);
-  color: #10132b;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+@keyframes homecoming {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 40px) scale(0.5);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.06);
+  }
+  20%,
+  84% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -24px) scale(0.9);
+  }
+}
+@keyframes newstar {
+  from {
+    opacity: 0;
+    transform: scale(3) rotate(-120deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 .emote-pop {
   position: absolute;
   left: 50%;
   top: -6px;
+  z-index: 5;
   font-size: 40px;
   animation: floatUp 1.8s ease forwards;
   pointer-events: none;
+}
+/* Above the board there is no room over the tag: it starts lower down. */
+.panel.tl .emote-pop,
+.panel.tr .emote-pop,
+.panel.ml .emote-pop,
+.panel.mr .emote-pop {
+  top: 96px;
 }
 
 /* Shown while the game looks for its connection again. */
@@ -1647,7 +1681,7 @@ select.input option {
   position: absolute;
   left: 12px;
   right: 12px;
-  bottom: calc(12px + var(--safe-b));
+  bottom: calc(6px + var(--safe-b));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1954,10 +1988,10 @@ select.input option {
 /* Somebody this phone does not want to hear: a mark on the corner of their picture. */
 .muted-mark {
   position: absolute;
-  left: 30px;
-  bottom: 0;
-  width: 22px;
-  height: 22px;
+  left: 22px;
+  top: -5px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -1972,7 +2006,7 @@ select.input option {
 .panel.mr .muted-mark,
 .panel.br .muted-mark {
   left: auto;
-  right: 30px;
+  right: 22px;
 }
 .panel.muted .speaker {
   display: none;
@@ -2182,10 +2216,6 @@ p.legend .ico:not(:first-child) {
     top: calc(56px + var(--safe-t));
     bottom: auto;
   }
-  .six .panel.tl,
-  .six .panel.tr {
-    bottom: auto;
-  }
   .panel.bl,
   .panel.br {
     top: auto;
@@ -2198,10 +2228,12 @@ p.legend .ico:not(:first-child) {
     transform: translateY(-50%);
   }
   .topbar {
-    justify-content: flex-start;
+    left: 8px;
+    transform: none;
   }
-  .topbar .spacer {
-    display: block;
+  .menu-list {
+    left: 0;
+    transform: none;
   }
   /* The bar of the turn goes to the right, above the panel in that corner. */
   .turn-bar {
@@ -2374,65 +2406,50 @@ p.legend .ico:not(:first-child) {
     transform: translateX(-50%) scale(0.9);
   }
 }
-/* A person at the table, tapped: who they are, and how many games they have played, won and lost. */
-.person-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* The card about a player: the picture, the name, one line, two numbers. */
+.player-card {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
 }
-.person-head h2 {
-  min-width: 0;
+.player-card .avatar {
+  width: 92px;
+  height: 92px;
+  margin-bottom: 4px;
+  font-size: 40px;
+  --line: var(--accent);
+}
+.player-card h2 {
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
-.about {
+.player-card .line {
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 700;
+}
+.player-card .numbers {
+  display: flex;
+  gap: 10px;
   width: 100%;
-  border-collapse: collapse;
+  margin-top: 6px;
+}
+.player-card .numbers > div {
+  flex: 1;
+  padding: 10px;
+  display: grid;
+  border-radius: 18px;
+  background: var(--raised);
+}
+.player-card .numbers b {
+  font-size: 28px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
-.about caption {
-  padding-bottom: 6px;
-  text-align: left;
+.player-card .numbers span {
   color: var(--mute);
-  font-size: 13px;
-}
-.about th {
-  color: var(--mute);
-  font-size: 12px;
-  font-weight: 600;
-}
-.about th .ico {
-  display: block;
-  width: 20px;
-  height: 20px;
-  margin: 0 auto 2px;
-  color: var(--accent);
-}
-.about th[scope="row"] {
-  padding-right: 6px;
-  color: inherit;
   font-size: 14px;
-  font-weight: 700;
-  text-align: left;
-}
-.about th[scope="row"] .ico {
-  display: inline-block;
-  margin: 0 8px -5px 0;
-}
-.about th[scope="col"] {
-  width: 58px;
-}
-.about td {
-  padding: 9px 4px;
-  font-size: 19px;
-  font-weight: 800;
-  text-align: center;
-}
-.about tr + tr + tr > * {
-  border-top: 1px solid var(--line);
-}
-.versus {
-  font-weight: 700;
-  text-align: center;
 }
 
 /* Me: the player's picture with a pencil on it, and their name beside it. */

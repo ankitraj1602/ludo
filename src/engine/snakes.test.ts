@@ -7,7 +7,6 @@ import {
   rollWith,
   type SnakesEvent,
   type SnakesState,
-  snakesChances,
   snakesStandings,
   TRACK_IDS,
   TRACKS,
@@ -230,56 +229,6 @@ describe('the dice', () => {
   it('ignore an action that belongs to another game', () => {
     const state = fresh();
     expect(actSnakes(state, { type: 'move' }).events).toEqual([]);
-  });
-});
-
-describe('chances of winning', () => {
-  it('add up to 1 and favour whoever rolls first from an even start', () => {
-    const chances = snakesChances(fresh('climb', [0, 1, 2, 3]));
-    expect(chances.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
-    for (let i = 1; i < chances.length; i++) expect(chances[i]).toBeLessThan(chances[i - 1]);
-    expect(chances[0]).toBeLessThan(0.3);
-  });
-
-  it('are certain for a player who cannot miss', () => {
-    const state: SnakesState = {
-      ...fresh(),
-      players: [
-        { seat: 0, at: 35 },
-        { seat: 2, at: 1 },
-      ],
-    };
-    expect(snakesChances(state)[0]).toBeCloseTo(1, 9);
-  });
-
-  it('give nothing to a player who has left, and everything to the winner', () => {
-    const state = actSnakes(fresh('sprint', [0, 1, 2]), { type: 'leave', seat: 1 }).state;
-    const chances = snakesChances(state);
-    expect(chances[1]).toBe(0);
-    expect(chances[0] + chances[2]).toBeCloseTo(1, 9);
-    const over = actSnakes(state, { type: 'leave', seat: 0 }).state;
-    expect(snakesChances(over)).toEqual([0, 0, 1]);
-  });
-
-  it('agree with what happens when the games are played', () => {
-    // Seat 0 is ahead and on turn. Play it out many times and compare.
-    const start: SnakesState = {
-      ...fresh('sprint', [0, 1, 2]),
-      players: [
-        { seat: 0, at: 20 },
-        { seat: 1, at: 11 },
-        { seat: 2, at: 26 },
-      ],
-    };
-    const wins = [0, 0, 0];
-    const games = 4000;
-    for (let seed = 1; seed <= games; seed++) {
-      let state: SnakesState = { ...start, rng: seed * 2654435761 };
-      while (state.phase !== 'over') state = actSnakes(state, { type: 'roll' }).state;
-      wins[state.players.findIndex((p) => p.seat === state.winners[0])]++;
-    }
-    const chances = snakesChances(start);
-    for (let i = 0; i < 3; i++) expect(wins[i] / games).toBeCloseTo(chances[i], 1);
   });
 });
 

@@ -64,6 +64,7 @@ const PATHS = {
   flag: '<path d="M6 21V4"/><path d="M6 5h11l-2.5 3.5 2.5 3.5H6"/>',
   ladder: '<path d="M8 3v18"/><path d="M16 3v18"/><path d="M8 7h8"/><path d="M8 12h8"/><path d="M8 17h8"/>',
   snake: `<path d="M17 5.5c-4.5-2-9 0-9 3s8 3 8 6.5-5 4.5-9.5 3"/>${dot(16.2, 4.4)}`,
+  menu: '<path d="M5 7h14"/><path d="M5 12h14"/><path d="M5 17h14"/>',
   room: '<path d="M4 11.2L12 4l8 7.2"/><path d="M6.2 9.8V20h11.6V9.8"/><path d="M10 20v-5.5h4V20"/>',
 } as const;
 
