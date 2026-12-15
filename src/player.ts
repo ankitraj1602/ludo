@@ -6,7 +6,7 @@
 
 import { sha256Hex } from './fair';
 import { store } from './storage';
-import { isKey, PID_LENGTH, pidText } from './table/protocol';
+import { cleanFace, type FaceId, isKey, PID_LENGTH, pidText } from './table/protocol';
 
 let id = '';
 
@@ -27,3 +27,7 @@ export const playerId = (): string => id;
 
 /** The name the player typed for themselves, or nothing. */
 export const playerName = (): string => store.get('name');
+
+/** The picture the player chose for themselves, or undefined: the first letter of their name stands in for it. */
+export const playerFace = (): FaceId | undefined => cleanFace(store.get('face'));
+export const chooseFace = (face: FaceId): void => store.set('face', face);

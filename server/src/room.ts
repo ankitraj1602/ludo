@@ -315,7 +315,25 @@ export class TableRoom extends DurableObject<Env> {
       return this.eject(ws, 'bad_message');
     }
     const table = await this.wake();
+    // At a table of strangers, a player several people have reported has no name of their own for some days.
+    const pid = table.strangers ? table.pidIn(data) : null;
+    const until = pid ? await this.reportedUntil(pid, now) : 0;
+    // They may have gone while the database was asked. Their close has been dealt with, and nobody is to be seated after it.
+    if (pid && ws.readyState !== WebSocket.OPEN) return;
+    if (until > now) (data as { name: string }).name = '';
     await this.settle(table.message(id, data, now, ticket));
+    if (pid) await this.settle(table.voiceKnown(pid, until, now));
+  }
+
+  /**
+   * Until when a player's name and voice are kept from strangers because several people reported them, or 0. If the
+   * database cannot say, 0: a fault of ours is not to silence anybody.
+   */
+  private async reportedUntil(pid: string, now: number): Promise<number> {
+    return voiceOff(this.env.DB, pid, now).catch((err) => {
+      log('warn', 'voice_unchecked', failure(err));
+      return 0;
+    });
   }
 
   /**
@@ -328,15 +346,8 @@ export class TableRoom extends DurableObject<Env> {
     if (!note) return this.eject(ws, 'bad_message');
     const table = await this.wake();
     // The first time a player speaks at this table, the database is asked whether their voice is switched off.
-    // If it cannot say, they are heard: a fault of ours is not to silence anybody.
     const pid = table.voiceUnknown(id);
-    if (pid) {
-      const until = await voiceOff(this.env.DB, pid, now).catch((err) => {
-        log('warn', 'voice_unchecked', failure(err));
-        return 0;
-      });
-      await this.settle(table.voiceKnown(pid, until, now));
-    }
+    if (pid) await this.settle(table.voiceKnown(pid, await this.reportedUntil(pid, now), now));
     const out = table.voice(id, note.who, note.sound.byteLength, now);
     if (out.voice) {
       const passed = new Uint8Array(frame.slice(0));

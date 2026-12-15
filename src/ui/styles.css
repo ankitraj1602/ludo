@@ -169,7 +169,52 @@ body {
   overflow-y: auto;
   pointer-events: auto;
   background: var(--scrim);
-  animation: fade 0.2s ease;
+  animation: fade 0.18s ease;
+}
+/* The same screen again with something changed on it, or one dialog after another: nothing comes or goes. */
+.screen.still,
+.page.still {
+  animation: none;
+}
+/* Pages are solid and move whole, so that one is never seen through another (see `put` in app.ts). */
+.page.slide-in {
+  animation: slide-in 0.26s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+.page.slide-off {
+  transform: translateX(100%);
+  animation: slide-off 0.22s cubic-bezier(0.4, 0, 0.7, 0.6);
+}
+.page.fade-off {
+  opacity: 0;
+  animation: fade-off 0.22s ease;
+}
+/* From one place on the navigation bar to another the bar stands still. */
+.page.swap > .page-body {
+  animation: fade 0.18s ease;
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes slide-off {
+  from {
+    transform: none;
+  }
+}
+@keyframes fade-off {
+  from {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen,
+  .page.slide-in,
+  .page.slide-off,
+  .page.fade-off,
+  .page.swap > .page-body {
+    animation: none;
+  }
 }
 .card {
   width: min(430px, 100%);
@@ -192,7 +237,6 @@ body {
   flex-direction: column;
   pointer-events: auto;
   background: var(--canvas);
-  animation: fade 0.2s ease;
 }
 .page-body {
   flex: 1;
@@ -1002,6 +1046,15 @@ select.input option {
   border: 3px solid var(--c, transparent);
 }
 
+.seat-row .avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+}
+.seat-row:has(> .avatar) {
+  grid-template-columns: 34px minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 12px;
+}
 .seat-row {
   display: grid;
   grid-template-columns: 14px minmax(0, 1.7fr) minmax(0, 1fr);
@@ -1422,6 +1475,11 @@ select.input option {
   font-weight: 900;
   font-size: 19px;
 }
+/* With a picture in it, the seat's colour is the ring round it. */
+.avatar:has(> .portrait) {
+  overflow: hidden;
+  box-shadow: 0 0 0 2.5px var(--c, var(--line));
+}
 /* The picture of somebody on another phone takes taps too. */
 .avatar.person {
   appearance: none;
@@ -1679,6 +1737,51 @@ select.input option {
     transform: scale(1.03);
   }
 }
+/* Help for somebody's first turns: it points at the button to press, or at the board. */
+.tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 14px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(320px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--action);
+  color: var(--on-action);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 10px 30px var(--shade);
+  pointer-events: none;
+  animation: tip 1.1s ease-in-out infinite alternate;
+}
+.tip[hidden] {
+  display: none;
+}
+.tip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.tip.pick::after {
+  bottom: auto;
+  top: -7px;
+}
+@keyframes tip {
+  to {
+    transform: translate(-50%, -5px);
+  }
+}
 /* The reactions, which open over the bar and close when one is sent. */
 .emote-tray {
   position: absolute;
@@ -1913,6 +2016,10 @@ p.legend .ico:not(:first-child) {
   width: auto;
 }
 
+/* Below the result there may be a strip of advertising, which the phone draws over the page: it has its own room, well clear of the buttons. */
+.screen:has(> .result) {
+  padding-bottom: calc(16px + var(--safe-b) + var(--strip, 0px));
+}
 .result {
   text-align: center;
   gap: 10px;
@@ -2326,4 +2433,95 @@ p.legend .ico:not(:first-child) {
 .versus {
   font-weight: 700;
   text-align: center;
+}
+
+/* Me: the player's picture with a pencil on it, and their name beside it. */
+.myself {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+.myself .avatar {
+  --c: var(--accent);
+  position: relative;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--on-action);
+  overflow: visible;
+  cursor: pointer;
+}
+.myself .portrait,
+.people .portrait {
+  border-radius: 50%;
+}
+.myself .edit {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--accent);
+  border: 2px solid var(--line);
+}
+.myself .edit .ico {
+  width: 17px;
+  height: 17px;
+}
+.people {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+.people button {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: none;
+  box-shadow: 0 0 0 2px var(--line);
+  cursor: pointer;
+}
+.people button.on {
+  box-shadow:
+    0 0 0 3px var(--canvas),
+    0 0 0 7px var(--accent);
+}
+
+/* What is expected of everybody who plays with others: a drawing and a line for each. */
+.say {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 14px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--raised);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.say .pic {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--accent);
+}
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
 }

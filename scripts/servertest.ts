@@ -53,8 +53,8 @@ async function ask(path: string, body?: object): Promise<{ status: number; reply
 }
 
 class Phone {
-  readonly key = randomBytes(32).toString('hex');
-  readonly pid = createHash('sha256').update(pidText(this.key)).digest('hex').slice(0, PID_LENGTH);
+  readonly key: string;
+  readonly pid: string;
   inbox: ServerMsg[] = [];
   closed: number | null = null;
   pongs = 0;
@@ -65,7 +65,14 @@ class Phone {
   voices: { seat: number; size: number }[] = [];
   private ws!: WebSocket;
 
-  constructor(readonly name: string) {}
+  /** `key`: that of another phone, for the same player coming back. */
+  constructor(
+    readonly name: string,
+    key = randomBytes(32).toString('hex'),
+  ) {
+    this.key = key;
+    this.pid = createHash('sha256').update(pidText(key)).digest('hex').slice(0, PID_LENGTH);
+  }
 
   connect(path: string): Promise<this> {
     this.closed = null;
@@ -517,6 +524,17 @@ async function main(): Promise<void> {
     for (let i = 0; i < 300 && a.voices.length < 1; i++) await sleep(10);
     check('while the others are heard as before', a.voices.length === 1 && a.voices[0].size === 4000);
 
+    // The next game with strangers: they do not see the name that was reported either, and everybody else's they do.
+    const back = await new Phone('Asha', a.key).connect('play/duel');
+    const other = await new Phone('Omar').connect('play/duel');
+    const start = await other.have('start');
+    const names = start.seats.map((s) => s.name);
+    check('in their next game strangers do not see the name they typed', !names.includes('Asha') && names.includes('Omar'), names.join());
+    for (const p of [back, other]) {
+      p.say({ t: 'bye' });
+      p.drop();
+    }
+
     // Something that is not a voice note, sent as one.
     d.speak(VOICE_MOST + 1);
     for (let i = 0; i < 300 && d.closed === null; i++) await sleep(10);
@@ -655,7 +673,7 @@ async function main(): Promise<void> {
     const policy = await ask('privacy');
     check('the privacy policy is there to read', policy.status === 200 && policy.text.includes('Delete my data'));
     const rules = await ask('rules');
-    check('the rules for voice notes are there to read', rules.status === 200 && rules.text.includes('What a report does'));
+    check('the rules for playing with others are there to read', rules.status === 200 && rules.text.includes('What a report does'));
   });
 
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');

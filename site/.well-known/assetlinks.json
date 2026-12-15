@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sandboxmoney.ludobaithak",
+      "sha256_cert_fingerprints": ["FILL IN: Play Console, Test and release, App integrity, App signing key certificate, SHA-256"]
+    }
+  }
+]

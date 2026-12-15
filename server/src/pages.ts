@@ -46,6 +46,13 @@ ${body}
   });
 }
 
+/** Who answers complaints and how soon, as whole sentences. The times are the ones the rules for such services in India set. */
+export const complaintsOf = (env: { CONTACT?: unknown; OFFICER?: unknown }): string => {
+  const officer = String(env.OFFICER ?? '').trim();
+  return `To complain, ${reachOf(env.CONTACT)}${officer ? `. Complaints are answered by ${safe(officer)}, the grievance officer` : ''}.
+We say within 24 hours that we have received it, and settle it within 7 days.`;
+};
+
 /** How to reach whoever runs the game, as a piece of a sentence. */
 export const reachOf = (contact: unknown): string => {
   const address = String(contact ?? '').trim();

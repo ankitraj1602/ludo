@@ -9,16 +9,16 @@ import { findGroup } from '../../groups';
 import { m } from '../../i18n';
 import { FORMATS, type FormatId } from '../../matchmaking/protocol';
 import { groupLink, inviteLink } from '../../platform';
-import { cleanCode, cleanName, familyOf, type LobbyInfo, ROOM_BOTS, type Settings } from '../../table/protocol';
+import { cleanCode, cleanFace, cleanName, familyOf, type LobbyInfo, ROOM_BOTS, type Settings } from '../../table/protocol';
 import { SEAT_COLORS } from '../../view/scene';
-import { h } from '../dom';
+import { type Child, h } from '../dom';
 import { icon } from '../icons';
 import type { Shell } from '../shell';
 import {
   button,
   check,
-  initial,
   levelChoices,
+  likeness,
   modePicker,
   myName,
   PLAYER_COUNTS,
@@ -40,7 +40,7 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
   const { seats } = FORMATS[format];
   const names = lobby ? lobby.names.map(cleanName) : [myName()];
   const clock = h('b', { class: 'countdown' });
-  const face = (mark: string, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, mark), label);
+  const face = (mark: Child, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, mark), label);
   app.sheet(m.online.seekTitle, () => app.game(familyOf(FORMATS[format].mode)), [
     h(
       'div',
@@ -48,8 +48,7 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
       h(
         'div',
         { class: 'faces' },
-        // Whoever is here is shown by the first letter of their name, as beside the board.
-        ...names.map((name) => face(initial(name), name, 'here')),
+        ...names.map((name, i) => face(likeness(name, cleanFace(lobby?.faces?.[i])), name, 'here')),
         ...Array.from({ length: Math.max(0, seats - names.length) }, () => face('?', '…', 'wanted')),
       ),
       h('p', { class: 'tag' }, m.online.looking),
@@ -111,7 +110,7 @@ export function roomScreen(app: Shell, lobby: LobbyInfo): void {
       h(
         'div',
         { class: 'seat-row', style: `--c:${SEAT_COLORS[colors[i] ?? 0]}` },
-        h('span', { class: 'dot' }),
+        h('span', { class: 'avatar' }, likeness(name, cleanFace(lobby.faces?.[i]))),
         h('span', { class: 'joined' }, i === lobby.you ? m.you(name) : name),
         i === 0 && h('span', { class: 'blurb host', title: m.room.starts }, icon('crown')),
       ),

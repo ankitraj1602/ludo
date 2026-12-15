@@ -11,6 +11,8 @@ export type Failure = 'reach' | 'old' | 'busy';
 
 /** Where the privacy policy is to be read, or null in a build without a server. */
 export const PRIVACY_URL: string | null = HTTP_SERVER ? `${HTTP_SERVER}/privacy` : null;
+/** The rules for playing with others, beside it. */
+export const RULES_URL: string | null = HTTP_SERVER ? `${HTTP_SERVER}/rules` : null;
 
 const TIMEOUT_MS = 10_000;
 /** A player in very many groups is deleted over several requests. This many is far more than anyone needs. */

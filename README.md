@@ -144,8 +144,9 @@ In a game with somebody on another phone, a player can hold the microphone butto
 - **The server passes a voice note on and keeps nothing.** A note is one binary message on the connection the game already has (`packVoice` in `src/table/protocol.ts`): Opus at 16 kbit/s, about 10 kB for the full five seconds, 48 kB at the very most. The table decides who it goes to (`voice` in `src/table/table.ts`): only in a game that is on, only from a person who is still in it, one note in 15 seconds from each seat. It is never written anywhere, so voice costs no storage and no database rows: to the bill a note is one more message, about a cent for a million games.
 - **The microphone is open only while the button is held** (`src/voice/sound.ts`). It is asked for at the press and let go at the release, so the phone's own "microphone in use" sign shows the truth. Before the first note ever, a sheet says what voice notes are and links to the rules (`/rules`, `server/src/rules.ts`); only then does the phone ask its own question.
 - **Whether a note is played is the listener's business** (`src/voice/settings.ts`), decided on their phone and told to nobody. Friends are heard from the start. The first note from a stranger waits while the player is asked once: **Listen** or **Not from strangers**. Under Me the choice is Everyone, Friends only or Nobody, and the sound button in a game has a middle setting: sound on, no voice notes in this game.
-- **Mute** (tap a player's picture) stops their voice notes and their reactions, in this game and in any later one, and they are not told. A friend is known by their player id. A stranger is known by a mark the server gives this phone for them (`tag` in `PublicSeat`): a hash of the two player ids, the same whenever the two meet, different on every phone, so it says nothing to anybody else. Muted players are listed under Me.
-- **Report** is for strangers (`server/src/voice.ts`). The server keeps who was reported, by whom and when, and no sound. Three different players within seven days switch the reported player's voice notes off for three days; they can go on playing, and their button shows it. Each player counts once, and only somebody who was sent a note in that game can report it. Among friends there is no report: whoever runs the room decides who is in it.
+- **Block** (tap a player's picture) stops their voice notes and their reactions, in this game and in any later one, and they are not told. A friend is known by their player id. A stranger is known by a mark the server gives this phone for them (`tag` in `PublicSeat`): a hash of the two player ids, the same whenever the two meet, different on every phone, so it says nothing to anybody else. Blocked players are listed under Me. The code calls it muting.
+- **Report** is for strangers (`server/src/voice.ts`). The server keeps who was reported, by whom and when, and no sound. It is for a name as well as for a voice note, so a player can be reported who has said nothing. Three different players within seven days switch the reported player's voice notes off for three days, and for as long strangers see "Player" in place of the name they typed; they can go on playing, and their button shows it. Each player counts once, and only somebody in the same game can report. The name is looked up when a player sits down with strangers (`reportedUntil`, `server/src/room.ts`): one row read for each. Among friends there is no report: whoever runs the room decides who is in it.
+- **The rules come first.** Before the first game with people on other phones a page says what is expected (`togetherScreen`), with links to the rules and the privacy policy, and again every three months (`src/agreed.ts`). Google Play and the law in India both want this.
 - **What it cannot do.** There is no account, so a player whose voice was switched off can become somebody new by clearing the app's data; and nobody listens to what was reported, so three people acting together can switch a voice off for three days. Both are the price of keeping no recordings and no identities. The limits are numbers at the top of `server/src/voice.ts`.
 
 ### Keeping it standing
@@ -207,13 +208,13 @@ There is no login. The first time the app runs it makes a random secret key and 
 
 ### A player's own data
 
-What is kept about a player is little: on the phone, their name, records, medals and groups, and a game they have not finished; on the server, a row of counts for each of the two games against the player's id, a row for each friend they have played with (the two ids, the two names, the counts), the scoreboards of their groups with the names of the members, and, if a voice note of theirs was reported, who reported it and when. Voice notes themselves are kept nowhere. No address, no contacts, no location, nothing that says who they are.
+What is kept about a player is little: on the phone, their name, records, medals and groups, and a game they have not finished; on the server, a row of counts for each of the two games against the player's id, a row for each friend they have played with (the two ids, the two names, the counts), the scoreboards of their groups with the names of the members, and, if they were reported, who reported them and when. Voice notes themselves are kept nowhere. No address, no contacts, no location, nothing that says who they are.
 
 - **A new phone.** Android's own backup carries the app's data to a new phone signed in to the same Google account (`android:allowBackup`). For everybody else there is Me, then "This is my old phone": the server keeps the player's key, records and groups for ten minutes under an eight-digit number (`/move`, `server/src/player.ts`), and the new phone fetches them once with that number ("This is my new phone"). Wrong numbers are counted like wrong room numbers. A player who has lost the phone and has neither is somebody new: the only cure for that is an account, which the game does not have.
 - **What others see of a player.** In a game with people on other phones, a tap on somebody's picture shows how many games of Ludo and of Snakes & Ladders they have played, won and lost against people; a tap on one's own shows one's own. Nothing else of a record is shown to anybody (`readAbout`, `server/src/records.ts`). The phone asks the table for it (`about`), and the table asks the database once for each player and game, however many look.
 - **Delete my data** (Me). The phone asks the server to delete everything under the player's id (`/forget`), then clears itself. The server deletes their record and every row that pairs them with a friend, the reports about them and by them, takes the player out of each of their groups (a group left with one member is deleted), and remembers the id for two days so that a game still running does not write the player back.
 - **Nothing is kept for ever.** Records nobody has added to for two years are deleted by a daily job, and a group nobody has played in for two years deletes itself.
-- **The privacy policy** is served by the game server at `/privacy` (`server/src/privacy.ts`) and linked from the Me tab. It says the above in plain words. It has to be reviewed before a release, and changed when advertising is added. The rules for voice notes are beside it at `/rules` (`server/src/rules.ts`).
+- **The privacy policy** is served by the game server at `/privacy` (`server/src/privacy.ts`) and linked from the Me tab. It says the above in plain words, and what Google's advertising receives. The rules for playing with others are beside it at `/rules` (`server/src/rules.ts`). Both name `CONTACT` from `server/wrangler.jsonc` as the address for complaints, and `OFFICER` as the person who answers them, once there is one. Whoever changes what is kept or sent changes the policy and `docs/store/play-console-answers.md` in the same commit.
 
 ## Looks and pictures
 
@@ -224,7 +225,24 @@ The game has three looks, which a player chooses under Me, then Themes: Jewel (d
 - The two large pictures, Ludo and Snakes & Ladders, are in `src/ui/art/pictures/`, one of each for every look (`src/ui/art/pictures.ts`). They were made with a picture generator. Google Play allows that, but in the Play Console every store picture that was made or edited with AI has to be declared as such, and so does a screenshot that shows one of these; Google then labels it in the store. The Modern and Royal ones come from small originals (480 pixels wide): if larger ones turn up, put them in under the same names.
 - Every other picture is drawn in this repository as a vector drawing: the small ones beside the words (`src/ui/icons.ts`), the computer players' faces, and the squares of the Snakes & Ladders board (`src/view/art/`). The typeface is Baloo 2 (SIL Open Font License), which has Latin and Devanagari in one design; it is part of the app and nothing is fetched.
 - The computer players' faces are `src/ui/art/faces.ts`: eight heads put together from the same few parts (a head, eyes, brows, a mouth), each with its own hair, clothes and look. A computer player is known to the code by a key (`BotId`) that is kept on players' phones and sent to the server, so the key stays when the character is renamed: `viktor` is Bikash, `bruno` is Bunty, `mei` is Meera.
+- The pictures players choose for themselves are `src/ui/art/people.ts`: sixteen people put together from the parts in `head.ts`, like the computer players. What travels to the others is the name of one of them (`FACE_IDS` in `src/table/protocol.ts`) and never a picture, so there is nothing to check. Without one a player is shown by the first letter of their name.
+- Pages change by sliding a solid page in over the last one, and going back slides it off again (`put` in `src/ui/app.ts`); the tabs at the bottom only fade what is in them. A phone set to reduced motion gets neither.
 - While a screen covers the table, the table is not drawn (`BoardView.rest`), so the menus cost a cheap phone nothing.
+
+## Help, vibration, invitations
+
+- **First turns** (`src/help.ts`). Beside the thing to do, at the moment it is to be done, a drawing and a few words: how to roll, that a six brings a token out, to tap the token to move. Each is shown once or twice ever. There is no lesson before the first game.
+- **Vibration** (`src/haptics.ts`): when the player's turn comes round, when a token is captured, and on a win. It can be switched off in Settings.
+- **Invitations.** A link from a friend opens the app in the room, if the app is installed and `sandboxmoney.com` says that it may; otherwise it opens a page with the room number and the way to the store. The pages are in `site/`, whose README says what goes where. Somebody in the middle of a game is told about the link and stays in the game.
+
+## Advertising
+
+Google AdMob, in the Android app only (`src/ads/`). Two places and no others: a full-screen advertisement between games, and a strip under a result.
+
+- **When** (`pace.ts`): none in a player's first two games, none while a game is on, at least four minutes between two full-screen ones, and only on the way to the next game or the menu. Friends going back to their room are never held up.
+- **What**: never chosen by the player's interests, for anybody, because some players are under 18 and nobody is asked their age; fit for teenagers; no advertising number (the permission is removed in `AndroidManifest.xml`).
+- **Consent**: where the law wants Google's question, it is asked over a result and never in front of a game.
+- **Going live**: the two unit ids go into `LIVE` in `units.ts` and the app id into `android/app/src/main/res/values/admob.xml`, together. Until then, and in every build that is not made for production, the app shows Google's test advertisements. `docs/store/before-release.md` says what to make in the AdMob account.
 
 ## Languages
 
@@ -232,7 +250,7 @@ The app speaks English and Hindi. Every word the player sees comes from one cata
 
 The first time the app opens it asks for the language, each one under its own name in its own letters, with the phone's own language first; after that the choice is under Me, in Settings. A screen reads its words when it is drawn, so a change shows on the next screen.
 
-Another language is another file of the same shape (the type checker says what is missing) and one line in `LANGUAGES` in `src/i18n/index.ts`; both lists of languages draw themselves from there. `hi.ts` says at its top how its Hindi is written. Two things are not translated yet: the privacy and voice-note rules pages, which the server serves in English, and the names the server gives computer players in an online game, which each phone replaces with its own.
+Another language is another file of the same shape (the type checker says what is missing) and one line in `LANGUAGES` in `src/i18n/index.ts`; both lists of languages draw themselves from there. `hi.ts` says at its top how its Hindi is written. Two things are not translated yet: the privacy policy and the rules page, which the server serves in English, and the names the server gives computer players in an online game, which each phone replaces with its own.
 
 ## Bot lab
 
@@ -267,6 +285,8 @@ Before the first Play Store upload, set the final `appId` in `capacitor.config.j
 
 The app asks for one permission that a player sees: the microphone (`RECORD_AUDIO` in `android/app/src/main/AndroidManifest.xml`), the first time they record a voice note. The store's data safety form has to say so: audio is sent to other players and not kept. Recording has been tried in a desktop browser only; it has to be tried on a real phone before a release.
 
+The store listing in both languages, the answers for the Play Console and the list of what is left to do are in `docs/store/`.
+
 ## iOS (later)
 
 On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap open ios`. No game code changes are needed.
@@ -292,6 +312,9 @@ On a Mac with Xcode: `npm install @capacitor/ios && npx cap add ios && npx cap o
 | `src/session.ts` | Shows and drives one game on the phone, whether the phone runs it or the server does. |
 | `src/kept.ts` | The game on this phone that was not finished, written down so that it can be continued, and the kind of game played last. |
 | `src/voice/` | Voice notes on the phone: recording and playing them (`sound.ts`), and whose are played and who is muted (`settings.ts`). `src/ui/voice.ts` is the microphone button and what goes with it in a game. |
+| `src/ads/` | Advertising: when (`pace.ts`), which (`units.ts`), and showing it (`ads.ts`). |
+| `src/help.ts`, `src/haptics.ts`, `src/agreed.ts` | Help for the first turns, vibration, and whether the rules for playing with others were accepted. |
+| `site/` | The few files that belong on sandboxmoney.com. |
 | `src/theme.ts` | The three looks: which is chosen, and what the 3D table is made of in each. |
 | `src/ui/` | `app.ts` holds the screens together and runs the game on show; each screen is a function in `screens/` that may ask of the app only what `shell.ts` lists; `widgets.ts` has the parts they share; `hud.ts` is what is drawn over a game: the players' panels round the board and, under it, the bar that says whose turn it is and is the button to roll with; `icons.ts` and `art/` are the pictures. |
 | `src/platform.ts` | The few native-app differences (share sheet, back button, invite links). |

@@ -11,10 +11,10 @@
 //
 // Nobody listens to anything, and nobody decides: when enough different
 // people have reported the same player within a few days, that player's voice
-// notes are off for a few days. One person alone cannot do that to another,
-// and a player's friends cannot either: only strangers can report (see
-// `report` in src/table/table.ts), and only somebody who sent them a voice
-// note in the game they are in.
+// notes are off for a few days, and strangers see "Player" in place of the
+// name they typed. One person alone cannot do that to another, and a player's
+// friends cannot either: only strangers can report (see `report` in
+// src/table/table.ts), and only somebody in the same game.
 
 /** This many different people have to report a player, */
 export const REPORTS_TO_SILENCE = 3;

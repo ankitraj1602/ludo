@@ -1180,22 +1180,18 @@ describe('voice notes', () => {
     expect(friends.seats.filter((s) => s.pid).length).toBe(4);
   });
 
-  it('can be reported by a stranger who was sent one, once', () => {
+  it('can be reported by any stranger in the game, once by each', () => {
     const room = strangers('table');
     for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
     const seatOf = (conn: string) => room.views.get(conn)!.start.you;
-    // Nobody has said anything: there is nothing to report.
-    room.say('b', { t: 'report', seat: seatOf('a') });
-    expect(room.effect('report')).toEqual([]);
     room.take(room.table.voiceKnown(pid(1), 0, room.now));
     expect(speak(room, 'a')).not.toBeNull();
     room.say('b', { t: 'report', seat: seatOf('a') });
     room.say('b', { t: 'report', seat: seatOf('a') });
     room.say('c', { t: 'report', seat: seatOf('a') });
-    // Not oneself, not a seat that is not there, not somebody who kept quiet.
+    // Not oneself, and not a seat that is not there.
     room.say('a', { t: 'report', seat: seatOf('a') });
     room.say('b', { t: 'report', seat: 9 });
-    room.say('b', { t: 'report', seat: seatOf('c') });
     expect(room.effect('report')).toEqual([
       { type: 'report', pid: pid(1), by: pid(2) },
       { type: 'report', pid: pid(1), by: pid(3) },
@@ -1208,10 +1204,39 @@ describe('voice notes', () => {
     expect(speak(room, 'a')).toBeNull();
   });
 
+  it('can be reported for their name, having said nothing', () => {
+    const room = strangers('table');
+    for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
+    room.say('b', { t: 'report', seat: room.views.get('a')!.start.you });
+    expect(room.effect('report')).toEqual([{ type: 'report', pid: pid(1), by: pid(2) }]);
+  });
+
+  it('is known by the first message, before they are at the table', () => {
+    const { table } = strangers('table');
+    expect(table.strangers).toBe(true);
+    expect(table.pidIn({ t: 'hello', v: PROTOCOL, key: key(1), name: 'Asha' })).toBe(pid(1));
+    expect(table.pidIn({ t: 'hello', key: 'nonsense' })).toBeNull();
+    expect(table.pidIn({ t: 'report', key: key(1), seat: 0 })).toBeNull();
+    expect(table.pidIn(null)).toBeNull();
+    expect(teams().table.strangers).toBe(false);
+  });
+
   it('cannot be reported among friends', () => {
     const room = teams();
     expect(speak(room, 'a')).not.toBeNull();
     room.say('b', { t: 'report', seat: 0 });
     expect(room.effect('report')).toEqual([]);
+  });
+});
+
+describe('the pictures players choose', () => {
+  it('are shown to everybody at the table, and only if they are one of ours', () => {
+    const room = strangers('table');
+    const faces = ['p3', undefined, 'p99', '<img src=x>'];
+    for (const [i, conn] of ['a', 'b', 'c', 'd'].entries())
+      room.take(room.table.message(conn, { t: 'hello', v: PROTOCOL, key: key(i + 1), name: `P${i + 1}`, face: faces[i] }, room.now));
+    const { seats } = room.views.get('b')!.start;
+    const faceOf = (conn: string) => seats.find((s) => s.seat === room.views.get(conn)!.start.you)!.face;
+    expect(['a', 'b', 'c', 'd'].map(faceOf)).toEqual(['p3', undefined, undefined, undefined]);
   });
 });

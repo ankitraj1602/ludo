@@ -8,7 +8,7 @@
 // (voice/settings.ts), and what the button looks like meanwhile.
 
 import { language, m } from '../i18n';
-import { PRIVACY_URL } from '../net/data';
+import { RULES_URL } from '../net/data';
 import type { SeatInfo } from '../session';
 import { packVoice, VOICE_MS, VOICE_REST_MS, VOICE_TO } from '../table/protocol';
 import { sfx } from '../view/audio';
@@ -39,7 +39,6 @@ interface Note {
 }
 
 /** Where the rules for voice notes are to be read, or null in a build without a server. */
-const RULES_URL = PRIVACY_URL ? PRIVACY_URL.replace(/privacy$/, 'rules') : null;
 
 export class VoiceDesk {
   private recorder = new Recorder();
@@ -48,7 +47,6 @@ export class VoiceDesk {
   /** The last note each seat sent, to be played again when its speaker is tapped. */
   private latest = new Map<number, Note>();
   /** The seats that have sent a voice note in this game, and the ones this phone has reported. */
-  private spoke = new Set<number>();
   private reported = new Set<number>();
   /** A stranger's note that waits for the player's answer to whether strangers are heard at all. */
   private held: (Note & { seat: number }) | null = null;
@@ -109,7 +107,6 @@ export class VoiceDesk {
     this.restUntil = 0;
     this.held = null;
     this.latest.clear();
-    this.spoke.clear();
     this.reported.clear();
   }
 
@@ -211,7 +208,6 @@ export class VoiceDesk {
     const table = this.table;
     const info = table?.seats.find((s) => s.seat === seat);
     if (!table || info?.kind !== 'human' || info.owner !== 'remote') return;
-    this.spoke.add(seat);
     // All sound off, or voice notes off for this game: it is not played now, and not kept for later.
     if (this.quiet || sfx.isMuted()) return;
     const what = verdict(voiceSettings(), { id: idOf(info), stranger: table.strangers });
@@ -285,7 +281,7 @@ export class VoiceDesk {
       ),
       h('p', { class: 'fine' }, m.voice.muteNote),
     ];
-    if (table.strangers && this.spoke.has(seat) && !this.reported.has(seat)) {
+    if (table.strangers && !this.reported.has(seat)) {
       nodes.push(
         button(
           m.voice.report,

@@ -46,6 +46,7 @@ export interface Shell {
   statistics(): void;
   medals(): void;
   themes(): void;
+  face(): void;
   settings(): void;
   account(): void;
   /** One member of the cast. As a dialog it lies over a game without ending it. */

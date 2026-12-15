@@ -35,6 +35,15 @@ export const cleanName = (raw: unknown): string =>
     .trim()
     .slice(0, NAME_LENGTH) || 'Player';
 
+/**
+ * The pictures a player can choose for themselves (drawn in src/ui/art/people.ts). What travels is the name of
+ * one of these and never a picture, so there is nothing to look out for in what players show each other.
+ */
+export const FACE_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12', 'p13', 'p14', 'p15', 'p16'] as const;
+export type FaceId = (typeof FACE_IDS)[number];
+/** The picture a player chose, or undefined: for none, and for one that a newer app has and this one does not. */
+export const cleanFace = (raw: unknown): FaceId | undefined => FACE_IDS.find((id) => id === raw);
+
 /** A player's key is made on their phone and never shown. Who they are to everyone else is a hash of it. */
 const KEY = /^[a-f0-9]{48,64}$/;
 export const isKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value);
@@ -214,6 +223,8 @@ export interface PublicSeat {
   seat: number;
   name: string;
   kind: 'human' | 'bot';
+  /** For a person: the picture they chose for themselves, if they did. */
+  face?: FaceId;
   /** For a computer player: which member of the cast it is and its level. */
   bot?: string;
   level?: string;
@@ -239,6 +250,8 @@ export interface LobbyInfo {
   settings: Settings;
   /** The people in the room, in the order they will be seated. */
   names: string[];
+  /** The pictures they chose, in the same order. */
+  faces?: (FaceId | null)[];
   /** Which of them the phone this is sent to is. */
   you: number;
   /** This phone made the room, or took it over: it chooses the game and starts it. */
@@ -316,7 +329,7 @@ export type ServerMsg =
   | { t: 'busy' };
 
 export type ClientMsg =
-  | { t: 'hello'; v: number; key: string; name: string }
+  | { t: 'hello'; v: number; key: string; name: string; face?: FaceId }
   | { t: 'set'; settings: Settings }
   | { t: 'start' }
   | { t: 'act'; action: Action }

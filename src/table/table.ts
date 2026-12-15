@@ -33,8 +33,10 @@ import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import {
   type About,
   CLOSE,
+  cleanFace,
   cleanName,
   cleanSettings,
+  type FaceId,
   type Family,
   familyOf,
   type GroupWire,
@@ -117,6 +119,7 @@ interface Person {
   conn: string;
   pid: string;
   name: string;
+  face?: FaceId;
   /** A table of strangers: the place matchmaking counted for this player, to hand back if they give up waiting. */
   ticket?: string;
   /**
@@ -130,6 +133,7 @@ interface Seat {
   seat: number;
   name: string;
   kind: 'human' | 'bot';
+  face?: FaceId;
   bot?: BotId;
   level?: Level;
   pid?: string;
@@ -363,6 +367,16 @@ export class Table {
     });
   }
 
+  /** This is a table of strangers, where a name that was reported is not shown. */
+  get strangers(): boolean {
+    return this.s.kind === 'open';
+  }
+
+  /** The player number that goes with the key in a phone's first message, if that is what this is. */
+  pidIn(raw: unknown): string | null {
+    return isObject(raw) && raw.t === 'hello' && isKey(raw.key) ? this.deps.hash(pidText(raw.key)).slice(0, PID_LENGTH) : null;
+  }
+
   /**
    * Whose voice a connection's is, if the table has not been told yet whether
    * that player's voice notes are switched off. Null if it knows, or if the
@@ -577,6 +591,7 @@ export class Table {
     if (!isKey(m.key) || !s.kind) return this.refuse(conn, 'gone');
     const pid = this.deps.hash(pidText(m.key)).slice(0, PID_LENGTH);
     const name = cleanName(m.name);
+    const face = cleanFace(m.face);
 
     // The same player from somewhere else: the newer connection is the player from now on.
     const before = s.people.find((p) => p.pid === pid);
@@ -586,11 +601,11 @@ export class Table {
     }
     if (this.live) {
       if (before) s.people.splice(s.people.indexOf(before), 1);
-      return this.rejoin(conn, pid, name);
+      return this.rejoin(conn, pid, name, face);
     }
     if (before) {
       // In the waiting room they keep their place, which may be the one that runs the room.
-      Object.assign(before, { conn, name, ticket });
+      Object.assign(before, { conn, name, face, ticket });
       return this.lobby();
     }
 
@@ -603,13 +618,13 @@ export class Table {
       if (s.kind === 'open') this.out.effects.push({ type: 'closed', format: s.format!, lobby: s.lobby! });
       return this.refuse(conn, 'full');
     }
-    s.people.push({ conn, pid, name, ...(ticket ? { ticket } : {}) });
+    s.people.push({ conn, pid, name, face, ...(ticket ? { ticket } : {}) });
     this.lobby();
     if (s.kind === 'open' && s.people.length >= s.settings.count) this.begin();
   }
 
   /** A player comes back to a game that is under way. */
-  private rejoin(conn: string, pid: string, name: string): void {
+  private rejoin(conn: string, pid: string, name: string, face?: FaceId): void {
     const s = this.s;
     const game = s.game!;
     const seat = game.seats.find((x) => x.kind === 'human' && x.pid === pid);
@@ -623,7 +638,7 @@ export class Table {
     delete seat.link;
     delete seat.until;
     delete game.missed[seat.seat];
-    s.people.push({ conn, pid, name });
+    s.people.push({ conn, pid, name, face });
     this.send(conn, this.startFor(seat, true));
     if (away)
       for (const p of s.people) if (p.conn !== conn) this.send(p.conn, { t: 'link', seat: seat.seat, link: 'ok', ...this.hosted() });
@@ -641,9 +656,10 @@ export class Table {
   private lobby(): void {
     const s = this.s;
     const names = s.people.map((p) => p.name);
+    const faces = s.people.map((p) => p.face ?? null);
     s.people.forEach((p, you) => {
       const at = s.kind === 'open' ? `table/${s.lobby}` : s.kind === 'room' ? `room/${s.code}` : `group/${s.group?.id}`;
-      const lobby: LobbyInfo = { kind: s.kind!, at, settings: s.settings, names, you, owner: you === 0 && s.kind !== 'open' };
+      const lobby: LobbyInfo = { kind: s.kind!, at, settings: s.settings, names, faces, you, owner: you === 0 && s.kind !== 'open' };
       if (s.kind === 'room') lobby.code = s.code;
       if (s.kind === 'group' && s.group) {
         lobby.group = s.group;
@@ -691,7 +707,7 @@ export class Table {
     const count = Math.max(2, people.length, s.settings.count - this.missing().length);
     const nums = seatsFor(count);
     const lineup = open ? this.shuffled(BOT_IDS) : ROOM_BOTS;
-    const seats: Seat[] = people.map((p, i) => ({ seat: nums[i], name: p.name, kind: 'human', pid: p.pid, conn: p.conn }));
+    const seats: Seat[] = people.map((p, i) => ({ seat: nums[i], name: p.name, kind: 'human', face: p.face, pid: p.pid, conn: p.conn }));
     while (seats.length < count) {
       const bot = lineup[(seats.length - 1) % lineup.length];
       seats.push({ seat: nums[seats.length], name: CAST[bot].name, kind: 'bot', bot, level: s.settings.level });
@@ -751,6 +767,7 @@ export class Table {
         seat: x.seat,
         name: x.name,
         kind: x.kind,
+        ...(x.face ? { face: x.face } : {}),
         ...(x.kind === 'bot' ? { bot: x.bot, level: x.level } : {}),
         ...(x.link ? { link: x.link } : {}),
         // Strangers are told a name and nothing else about each other, but for a mark that means something
@@ -800,10 +817,11 @@ export class Table {
   }
 
   /**
-   * A stranger's voice note should not have been sent, says the player who
-   * heard it. Only somebody who has spoken in this game can be reported, only
-   * by somebody else who is in it, and only once by each. Friends are not
-   * reported: whoever does not want to hear a friend mutes them.
+   * Somebody at a table of strangers has a name they should not have, or sent
+   * a voice note they should not have sent, says another player. Only people
+   * who are in the same game can report each other, and only once each.
+   * Friends are not reported: whoever does not want to hear a friend blocks
+   * them.
    */
   private report(conn: string, raw: unknown): void {
     const s = this.s;
@@ -811,7 +829,7 @@ export class Table {
     if (!game || s.kind !== 'open') return;
     const by = game.seats.find((x) => x.conn === conn);
     const whom = game.seats.find((x) => x.seat === raw);
-    if (!by?.pid || !whom?.pid || whom === by || whom.spoke === undefined) return;
+    if (!by?.pid || !whom?.pid || whom === by) return;
     if (by.reported?.includes(whom.seat)) return;
     by.reported = [...(by.reported ?? []), whom.seat];
     this.out.effects.push({ type: 'report', pid: whom.pid, by: by.pid });

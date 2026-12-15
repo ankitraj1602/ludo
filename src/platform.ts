@@ -46,3 +46,22 @@ export function onBackButton(handler: () => boolean): void {
     }),
   );
 }
+
+/** The app was opened, or came back, by way of one of the game's own links: an invitation somebody sent. */
+export function onAppLink(handler: (url: string) => void): void {
+  if (!isNative) return;
+  void import('@capacitor/app').then(async ({ App }) => {
+    let last = '';
+    const open = (url?: string): void => {
+      // A link that started the app is told of twice, once by each of the two below.
+      if (!url || url === last || !/^https:/.test(url)) return;
+      last = url;
+      setTimeout(() => {
+        last = '';
+      }, 2000);
+      handler(url);
+    };
+    await App.addListener('appUrlOpen', ({ url }) => open(url));
+    open((await App.getLaunchUrl())?.url);
+  });
+}

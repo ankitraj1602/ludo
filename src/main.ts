@@ -5,6 +5,7 @@ import { identify } from './player';
 import { watchErrors } from './report';
 import { startTheme } from './theme';
 import { App } from './ui/app';
+import { readyPictures } from './ui/art/pictures';
 import { BoardView } from './view/scene';
 
 // First of all, so that a fault in starting up is reported too.
@@ -17,4 +18,6 @@ startLanguage();
 
 const view = new BoardView(document.getElementById('stage') as HTMLCanvasElement);
 // Who the player is has to be known before the first screen, which lists their groups.
-void identify().finally(() => new App(view, document.getElementById('ui')!, document.getElementById('hud')!));
+void Promise.all([identify(), readyPictures()]).finally(
+  () => new App(view, document.getElementById('ui')!, document.getElementById('hud')!),
+);

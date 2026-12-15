@@ -7,6 +7,7 @@ import { winChances } from '../ai/features';
 import { homeCount } from '../engine/game';
 import { type AnyState, hasLeft, inTeams, isSnakes, ranking } from '../engine/play';
 import { snakesChances } from '../engine/snakes';
+import type { Tip } from '../help';
 import { m } from '../i18n';
 import type { SeatInfo } from '../session';
 import type { Link } from '../table/protocol';
@@ -15,7 +16,7 @@ import { type ScreenRect, SEAT_COLORS } from '../view/scene';
 import { portrait } from './art/faces';
 import { type Child, h } from './dom';
 import { type IconId, icon } from './icons';
-import { initial } from './widgets';
+import { likeness } from './widgets';
 
 // Where each player's panel sits, going clockwise from the viewer's own seat.
 const SLOTS: Record<number, string[]> = {
@@ -91,11 +92,15 @@ export type Way = 'snake' | 'ladder';
 
 const PEEK_MS = 2600;
 
+const TIP_ICONS: Record<Tip, IconId[]> = { roll: ['die'], six: ['die', 'arrow', 'pawn'], pick: ['pawn'], climb: ['ladder', 'snake'] };
+
 export class Hud {
   private panels = new Map<number, Panel>();
   private toasts = h('div', { class: 'toasts' });
   private peekBox = h('div', { class: 'peek', hidden: true });
   private peekTimer = 0;
+  /** Help for somebody's first turns, over the bar of the turn (see help.ts). */
+  private tipBox = h('div', { class: 'tip', role: 'status', hidden: true });
   private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
@@ -208,7 +213,8 @@ export class Hud {
       label,
     );
     this.turnBar = { button, picture, label };
-    const bar = h('div', { class: 'turn-bar' }, button);
+    this.tipBox.hidden = true;
+    const bar = h('div', { class: 'turn-bar' }, button, this.tipBox);
     if (handlers.onEmote) {
       const tray = h(
         'div',
@@ -360,10 +366,10 @@ export class Hud {
   private avatar(info: SeatInfo, handlers: HudHandlers): HTMLElement {
     const bot = info.kind === 'bot' ? info.bot : undefined;
     if (!bot) {
-      const letter = initial(info.name);
+      const picture = likeness(info.name, info.face);
       // With people on other phones, everybody can be tapped: to see how they have done, and to mute or report them.
-      if (!handlers.onPerson) return h('div', { class: 'avatar' }, letter);
-      return h('button', { class: 'avatar person', title: info.name, onclick: () => handlers.onPerson?.(info.seat) }, letter);
+      if (!handlers.onPerson) return h('div', { class: 'avatar' }, picture);
+      return h('button', { class: 'avatar person', title: info.name, onclick: () => handlers.onPerson?.(info.seat) }, picture);
     }
     return h(
       'button',
@@ -432,12 +438,17 @@ export class Hud {
   }
 
   /** The player on this phone whose turn it is has something to do. */
-  ask(seat: number, what: Ask): void {
+  ask(seat: number, what: Ask, tip: Tip | null = null): void {
     this.showTurn(seat, what);
+    this.tipBox.hidden = !tip;
+    if (!tip) return;
+    this.tipBox.className = `tip ${what}`;
+    this.tipBox.replaceChildren(...TIP_ICONS[tip].map((id) => icon(id)), h('span', {}, m.hud.tips[tip]));
   }
 
   /** What was asked for has been done, or cannot be done any more. */
   asked(): void {
+    this.tipBox.hidden = true;
     this.showTurn(this.turn, null);
   }
 

@@ -30,6 +30,7 @@ import { load, save } from '../storage';
 import {
   type About,
   type ClientMsg,
+  cleanFace,
   cleanName,
   type LobbyInfo,
   ROOM_BOTS,
@@ -172,6 +173,7 @@ export function seatsOf(msg: StartMsg): SeatInfo[] {
       seat: s.seat,
       name: bot ? m.cast[bot].name : cleanName(s.name),
       kind: bot ? 'bot' : 'human',
+      ...(!bot && cleanFace(s.face) ? { face: cleanFace(s.face) } : {}),
       ...(bot ? { bot, level: asLevel(s.level) } : {}),
       owner: s.seat === msg.you ? 'local' : bot ? 'bot' : 'remote',
       ...(s.link === 'lost' || s.link === 'cover' ? { link: s.link } : {}),

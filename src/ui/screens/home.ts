@@ -4,25 +4,37 @@
 import { LEVEL_IDS } from '../../ai/bots';
 import { BOT_IDS } from '../../ai/cast';
 import { groups } from '../../groups';
+import { buzz, setVibrates, vibrates } from '../../haptics';
 import { LANGUAGE_IDS, type Language, language, languageName, m, setLanguage } from '../../i18n';
 import { kept, lastGame } from '../../kept';
 import { FORMATS, type FormatId } from '../../matchmaking/protocol';
-import { fetchRecord, PRIVACY_URL } from '../../net/data';
+import { fetchRecord, PRIVACY_URL, RULES_URL } from '../../net/data';
 import { SERVER } from '../../net/link';
-import { playerKey } from '../../player';
+import { chooseFace, playerFace, playerKey } from '../../player';
 import { myRecord, setRecord, share, wanted } from '../../record';
 import { tallyOf } from '../../stats';
-import { type Cell, CODE_LENGTH, cleanCode, type Family, type FriendRecord, familyOf, TABLE_KEYS, type Versus } from '../../table/protocol';
+import {
+  type Cell,
+  CODE_LENGTH,
+  cleanCode,
+  FACE_IDS,
+  type Family,
+  type FriendRecord,
+  familyOf,
+  TABLE_KEYS,
+  type Versus,
+} from '../../table/protocol';
 import { setTheme, THEME_IDS, theme } from '../../theme';
 import { sfx } from '../../view/audio';
 import { type Hearing, setVoice, unmute, voiceSettings } from '../../voice/settings';
 import { portrait } from '../art/faces';
+import { personPicture } from '../art/people';
 import { picture } from '../art/pictures';
 import { type Child, h, store } from '../dom';
 import { type IconId, icon } from '../icons';
 import { beatenAt } from '../records';
 import type { Shell } from '../shell';
-import { button, counts, kindLabel, medal, nameInput, segmented } from '../widgets';
+import { button, counts, kindLabel, likeness, medal, myName, nameInput, segmented } from '../widgets';
 import { groupCard } from './groups';
 
 /** Something to tap that makes the sound of a tap. */
@@ -169,6 +181,25 @@ export function friendsScreen(app: Shell, prefill = ''): void {
   );
 }
 
+/** What is expected of everybody who plays with people on other phones. Said yes to once, and again every few months. */
+export function togetherScreen(app: Shell, agree: () => void): void {
+  const say = (picture: IconId, text: string) =>
+    h('div', { class: 'say' }, h('span', { class: 'pic' }, icon(picture)), h('span', {}, text));
+  const link = (href: string | null, text: string) => href && h('a', { class: 'link', href, target: '_blank', rel: 'noopener' }, text);
+  app.sheet(
+    m.together.title,
+    () => app.home(),
+    [
+      say('check', m.together.age),
+      say('smile', m.together.kind),
+      say('mute', m.together.private),
+      say('flag', m.together.tap),
+      h('p', { class: 'fine links' }, link(RULES_URL, m.together.rules), link(PRIVACY_URL, m.together.privacy)),
+    ],
+    button(m.together.agree, agree, 'primary big', 'check'),
+  );
+}
+
 /** Me: who the player is, how they have done, and the way to everything that is theirs to set. */
 export function meScreen(app: Shell): void {
   const medals = BOT_IDS.reduce((sum, id) => sum + beatenAt(id).length, 0);
@@ -181,8 +212,17 @@ export function meScreen(app: Shell): void {
       'div',
       { class: 'column' },
       h('h2', {}, m.me.title),
-      h('label', {}, m.myName),
-      nameInput(),
+      h(
+        'div',
+        { class: 'myself' },
+        h(
+          'button',
+          { class: 'avatar', 'aria-label': m.me.picture, onclick: tap(() => app.face()) },
+          likeness(myName(), playerFace()),
+          h('span', { class: 'edit' }, icon('pencil')),
+        ),
+        h('div', { class: 'field' }, h('label', {}, m.myName), nameInput()),
+      ),
       h(
         'div',
         { class: 'stats' },
@@ -197,6 +237,32 @@ export function meScreen(app: Shell): void {
       row('data', m.data.title, () => app.account()),
     ),
   );
+}
+
+/** The player's picture: a set of people to choose from. A tap chooses, and it shows at once. */
+export function faceScreen(app: Shell): void {
+  const chosen = playerFace();
+  app.sheet(m.me.picture, () => app.me(), [
+    h(
+      'div',
+      { class: 'people' },
+      ...FACE_IDS.map((id, i) =>
+        h(
+          'button',
+          {
+            class: id === chosen ? 'on' : '',
+            'aria-label': m.me.pictureNumber(i + 1),
+            'aria-pressed': String(id === chosen),
+            onclick: tap(() => {
+              chooseFace(id);
+              app.face();
+            }),
+          },
+          personPicture(id),
+        ),
+      ),
+    ),
+  ]);
 }
 
 /** Statistics: each way of playing has a record of its own. */
@@ -223,7 +289,7 @@ export function statisticsScreen(app: Shell): void {
     void fetchRecord(playerKey()).then((fetched) => {
       if (typeof fetched === 'string') return;
       setRecord(fetched);
-      if (document.querySelector('.statistics')) app.statistics();
+      if (document.querySelector('.page:not(.going) .statistics')) app.statistics();
     });
   }
   app.sheet(m.me.statistics, () => app.me(), [
@@ -341,6 +407,19 @@ export function settingsScreen(app: Shell): void {
       sfx.isMuted() ? 'off' : 'on',
       (value) => {
         sfx.setMuted(value === 'off');
+        again();
+      },
+    ),
+    h('label', {}, m.me.vibration),
+    segmented<string>(
+      [
+        ['on', m.me.on, 'vibrate'],
+        ['off', m.me.off, 'cross'],
+      ],
+      vibrates() ? 'on' : 'off',
+      (value) => {
+        setVibrates(value === 'on');
+        buzz('turn');
         again();
       },
     ),

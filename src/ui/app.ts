@@ -19,19 +19,22 @@
 // about the connection to a table is in online/client.ts, which tells this
 // class what to show (the `Host` part below). All words come from i18n.
 
+import { ads } from '../ads/ads';
+import { hasAgreed, noteAgreed } from '../agreed';
 import type { Level } from '../ai/bots';
 import { BOT_IDS, type BotId } from '../ai/cast';
 import { sameTeam, seatsFor } from '../engine/game';
 import { type AnyState, createPlay, inTeams, isSnakes, type PlayId } from '../engine/play';
 import { verifyGame } from '../fair';
 import { findGroup, type Group } from '../groups';
+import { buzz } from '../haptics';
 import { LANGUAGE_IDS, language, languageChosen, languageName, m, setLanguage } from '../i18n';
 import { forget, type KeptGame, keep, kept, lastGame, noteLast, peopleAt, type Restored } from '../kept';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import { Link, SERVER } from '../net/link';
 import { type GameOnShow, type Host, Online, type Problem, type Started, type Waiting } from '../online/client';
-import { onBackButton } from '../platform';
-import { identify, playerId, playerKey, playerName } from '../player';
+import { onAppLink, onBackButton } from '../platform';
+import { identify, playerFace, playerId, playerKey, playerName } from '../player';
 import { myRecord } from '../record';
 import { botSeat, type SeatInfo, Session, type SessionOptions } from '../session';
 import { noteFinish, noteStart } from '../stats';
@@ -46,6 +49,7 @@ import { deleteScreen, moveInScreen, moveOutScreen } from './screens/data';
 import { groupScreen } from './screens/groups';
 import {
   accountScreen,
+  faceScreen,
   findScreen,
   friendsScreen,
   gameScreen,
@@ -55,18 +59,21 @@ import {
   settingsScreen,
   statisticsScreen,
   themesScreen,
+  togetherScreen,
 } from './screens/home';
 import { roomScreen, seekingScreen } from './screens/online';
 import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
 import { VoiceDesk } from './voice';
-import { aboutTable, button, counts, flash, initial, kindLabel, myName } from './widgets';
+import { aboutTable, button, counts, flash, kindLabel, likeness, myName } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
 /** A computer player that takes over from somebody who had to go plays as well as an ordinary person. */
 const STAND_IN_LEVEL: Level = 'pro';
+/** A screen on its way out is gone after this long at the latest. It takes about a quarter of a second (see styles.css). */
+const GONE_MS = 600;
 const TABS: [Tab, IconId][] = [
   ['play', 'die'],
   ['friends', 'friends'],
@@ -97,6 +104,10 @@ export class App implements Shell, Host {
   private scoreNode: HTMLElement | null = null;
   /** Where the back button leads from the screen on show; null on the first screen, where it closes the app. */
   private back: (() => void) | null = null;
+  /** The screen on show and its name (see `put`), and whether the next one is a step back. */
+  private shown: HTMLElement | null = null;
+  private shownName = '';
+  private goingBack = false;
 
   constructor(
     private view: BoardView,
@@ -107,16 +118,21 @@ export class App implements Shell, Host {
     this.voice = new VoiceDesk(this, this.hud);
     this.net = new Online(this, {
       open: (path, who, timeoutMs) => Link.open(path, who, timeoutMs),
-      who: () => ({ key: playerKey(), name: myName() }),
+      who: () => ({ key: playerKey(), name: myName(), face: playerFace() }),
       me: playerId,
     });
     view.onFit = (board) => this.hud.setBoard(board);
     window.addEventListener('resize', () => this.fitBoard());
     onBackButton(() => {
       if (this.session) this.confirmLeave();
-      else if (this.back) this.back();
+      else if (this.back) this.goBack(this.back);
       else return false;
       return true;
+    });
+    onAppLink((url) => {
+      // An invitation that is tapped in the middle of a game waits for the player to say whether they want to go.
+      if (this.session && !this.session.over) return this.flash(m.game.linkWaits);
+      if (languageChosen()) this.start(url);
     });
     // The first time, the player says which language they read. Whatever brought them here waits for that.
     if (languageChosen()) this.start();
@@ -124,8 +140,8 @@ export class App implements Shell, Host {
   }
 
   /** Where the app opens: an invitation link leads straight to its room, and a game that was on when the app closed is gone back to. */
-  private start(): void {
-    const params = new URLSearchParams(location.search);
+  private start(address = location.href): void {
+    const params = new URL(address).searchParams;
     const room = cleanCode(params.get('room') ?? '');
     const group = findGroup(params.get('g') ?? '');
     if (group) this.openGroup(group);
@@ -176,14 +192,74 @@ export class App implements Shell, Host {
 
   // --------------------------------------------------------------- containers
 
-  /** Put a screen up in place of the one on show, or take the one on show away. */
-  private put(node?: HTMLElement): void {
+  /**
+   * Put a screen up in place of the one on show, or take the one on show away.
+   *
+   * Pages are solid: one is never seen through another, and the table never
+   * shows between two of them. A step forward slides the new page in over the
+   * old one, a step back slides the old one off the new one, and from one
+   * place on the navigation bar to another only what is in the page comes in.
+   * `name` says which screen it is: a screen put up again with something
+   * changed on it changes where it stands, scrolled as it was.
+   */
+  private put(node?: HTMLElement, name = ''): void {
     clearInterval(this.ticker);
     this.ticker = 0;
-    if (node) this.ui.replaceChildren(node);
-    else this.ui.replaceChildren();
+    ads.clear();
+    const { ui, shown } = this;
+    const same = !!name && name === this.shownName;
+    const back = this.goingBack;
+    this.goingBack = false;
+    this.shown = node ?? null;
+    this.shownName = name;
+    const isPage = (el?: HTMLElement | null): boolean => el?.classList.contains('page') ?? false;
+    const isTab = (el?: HTMLElement | null): boolean => !!el?.querySelector('.nav');
     // A page covers the table completely: there is nothing of it to draw until the page goes.
-    this.view.rest(node?.classList.contains('page') ?? false);
+    this.view.rest(isPage(node));
+
+    // Whatever was still on its way out is gone now.
+    for (const el of [...ui.children]) if (el !== shown) el.remove();
+    const scrolled = same ? (shown?.querySelector('.page-body')?.scrollTop ?? 0) : 0;
+
+    if (node && isPage(node) && isPage(shown) && !same && (back || !isTab(node))) {
+      if (back) {
+        ui.prepend(node);
+        this.seeOff(shown!, shown!, 'slide-off');
+      } else {
+        ui.append(node);
+        node.classList.add('slide-in');
+        this.seeOff(shown!, node);
+      }
+    } else if (isPage(shown) && !isPage(node)) {
+      // The table, with or without a dialog on it, comes out from under the page.
+      if (node) ui.prepend(node);
+      this.seeOff(shown!, shown!, 'fade-off');
+    } else {
+      if (isPage(node) && shown && !same) node!.classList.add('swap');
+      else if (shown) node?.classList.add('still');
+      ui.replaceChildren(...(node ? [node] : []));
+    }
+    if (scrolled) node!.querySelector('.page-body')!.scrollTop = scrolled;
+  }
+
+  /** Take a screen away once `mover` has finished moving. Until then it can be seen and not touched. */
+  private seeOff(el: HTMLElement, mover: HTMLElement, how?: string): void {
+    el.inert = true;
+    el.classList.remove('slide-in', 'swap', 'still');
+    el.classList.add('going');
+    if (how) el.classList.add(how);
+    mover.addEventListener('animationend', (e) => {
+      if (e.target === mover) el.remove();
+    });
+    // Where nothing moves (the phone is set to less motion) nothing ends either.
+    setTimeout(() => el.remove(), GONE_MS);
+  }
+
+  /** Go where the back button leads. The screen there comes from the other side. */
+  private goBack(to: () => void): void {
+    this.goingBack = true;
+    to();
+    this.goingBack = false;
   }
 
   page(tab: Tab, ...kids: Child[]): void {
@@ -208,7 +284,7 @@ export class App implements Shell, Host {
         ),
       ),
     );
-    this.put(h('div', { class: `page tab-${tab}` }, h('div', { class: 'page-body' }, ...kids), nav));
+    this.put(h('div', { class: `page tab-${tab}` }, h('div', { class: 'page-body' }, ...kids), nav), `tab:${tab}`);
   }
 
   sheet(title: string, back: () => void, kids: Child[], action?: Child): void {
@@ -227,7 +303,7 @@ export class App implements Shell, Host {
               'aria-label': m.back,
               onclick: () => {
                 sfx.click();
-                back();
+                this.goBack(back);
               },
             },
             icon('back'),
@@ -237,6 +313,7 @@ export class App implements Shell, Host {
         h('div', { class: 'page-body' }, h('div', { class: 'column' }, ...kids)),
         action && h('footer', { class: 'action' }, action),
       ),
+      title,
     );
   }
 
@@ -292,6 +369,10 @@ export class App implements Shell, Host {
 
   themes(): void {
     themesScreen(this);
+  }
+
+  face(): void {
+    faceScreen(this);
   }
 
   settings(): void {
@@ -363,20 +444,32 @@ export class App implements Shell, Host {
     );
   }
 
+  /** Before the first game with people on other phones: what is expected of everybody there. */
+  private agree(then: () => void): void {
+    togetherScreen(this, () => {
+      noteAgreed();
+      then();
+    });
+  }
+
   anyone(format: FormatId): void {
+    if (!hasAgreed()) return this.agree(() => this.anyone(format));
     noteLast({ way: 'online', format });
     void this.toTable().anyone(format);
   }
 
   makeRoom(): void {
+    if (!hasAgreed()) return this.agree(() => this.makeRoom());
     void this.toTable().makeRoom();
   }
 
   joinRoom(code: string): void {
+    if (!hasAgreed()) return this.agree(() => this.joinRoom(code));
     void this.toTable().joinRoom(code);
   }
 
   openGroup(group: Group): void {
+    if (!hasAgreed()) return this.agree(() => this.openGroup(group));
     void this.toTable().openGroup(group.id);
   }
 
@@ -406,6 +499,9 @@ export class App implements Shell, Host {
     this.session?.dispose();
     this.local = null;
     this.verifyNode = this.finalState = this.scoreNode = null;
+    // The one person on this phone is its owner. Of several, nobody knows who is who.
+    const here = o.seats.filter((s) => s.kind === 'human' && s.owner === 'local');
+    if (here.length === 1) here[0].face = playerFace();
     // Voice notes are for a game with somebody on another phone.
     const voiced = o.role === 'online' && VoiceDesk.fits(o.seats);
     this.voice.close();
@@ -434,6 +530,7 @@ export class App implements Shell, Host {
         report: (seat) => this.net.send({ t: 'report', seat }),
       });
     }
+    void ads.gameBegan();
     this.fitBoard();
     if (import.meta.env.DEV) (window as unknown as { __ludo: unknown }).__ludo = this;
   }
@@ -559,7 +656,7 @@ export class App implements Shell, Host {
       h(
         'div',
         { class: 'person-head', style: `--c:${SEAT_COLORS[seat]}` },
-        h('div', { class: 'avatar' }, initial(info.name)),
+        h('div', { class: 'avatar' }, likeness(info.name, info.face)),
         h('h2', {}, mayRemove ? m.game.removeTitle(info.name) : info.name),
       ),
       aboutTable(me ? own : this.net.about(seat)),
@@ -608,7 +705,9 @@ export class App implements Shell, Host {
   private over(state: AnyState, role: SessionOptions['role'], viewSeat: number): void {
     const session = this.session!;
     const won = state.winners.includes(viewSeat);
+    if (won) buzz('win');
     this.net.finished();
+    void ads.gameOver();
     this.voice.close();
 
     // Each way of playing has its own record. A game on one phone with several people on it has none.
@@ -640,10 +739,11 @@ export class App implements Shell, Host {
     }
     const verify = h('p', { class: 'fine verify' });
 
-    const actions = [button(m.game.done, () => this.home(), 'ghost')];
-    if (this.again) actions.push(button(m.game.again, () => this.again?.(), 'primary', 'again'));
+    // Between games is where the advertising is. Not on the way back to the room, where friends are waiting.
+    const actions = [button(m.game.done, () => void ads.between(() => this.home()), 'ghost')];
+    if (this.again) actions.push(button(m.game.again, () => void ads.between(() => this.again?.()), 'primary', 'again'));
     else if (role === 'online') actions.push(button(m.game.ourRoom, () => this.net.backToRoom(), 'primary', 'room'));
-    else if (this.rematch) actions.push(button(m.game.rematch, () => this.rematch?.(), 'primary', 'again'));
+    else if (this.rematch) actions.push(button(m.game.rematch, () => void ads.between(() => this.rematch?.()), 'primary', 'again'));
     this.hud.result(
       state,
       [lastWord(rivals, state.winners[0], won), record, scores, diceReport(session.seats, session.rolls), verify].filter(

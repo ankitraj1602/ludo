@@ -20,6 +20,27 @@ const PICTURES: Record<ThemeId, Record<Family, string>> = {
   royal: { ludo: royalLudo, snakes: royalSnakes },
 };
 
+/** The longest the first screen waits for its pictures. A browser may put off decoding for as long as it likes, as it does for a tab nobody is looking at. */
+const PATIENCE_MS = 1200;
+
+/** Kept, so that the browser keeps them too. */
+const ready: HTMLImageElement[] = [];
+
+/**
+ * Have the pictures of a look ready, so that a page that shows one shows it
+ * from its first frame. Never fails and never takes long: a picture that will
+ * not load is a page without a picture.
+ */
+export async function readyPictures(look: ThemeId = theme()): Promise<void> {
+  const decoded = Object.values(PICTURES[look]).map((src) => {
+    const image = new Image();
+    image.src = src;
+    ready.push(image);
+    return image.decode().catch(() => {});
+  });
+  await Promise.race([Promise.all(decoded), new Promise((resolve) => setTimeout(resolve, PATIENCE_MS))]);
+}
+
 /** The picture of a game. The name of the game always stands beside it, so it says nothing to a screen reader. */
 export const picture = (family: Family, look: ThemeId = theme()): HTMLElement =>
-  h('img', { class: `art ${look}`, src: PICTURES[look][family], alt: '', draggable: 'false' });
+  h('img', { class: `art ${look}`, src: PICTURES[look][family], alt: '', draggable: 'false', decoding: 'sync' });

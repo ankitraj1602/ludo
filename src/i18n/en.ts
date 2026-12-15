@@ -259,6 +259,8 @@ export const en = {
   },
 
   me: {
+    picture: 'My picture',
+    pictureNumber: (n: number) => `Picture ${n}`,
     title: 'Me',
     statistics: 'Statistics',
     settings: 'Settings',
@@ -290,6 +292,7 @@ export const en = {
     sound: 'Sound',
     on: 'On',
     off: 'Off',
+    vibration: 'Vibration',
     fair: 'Fair play',
     fairText:
       'The dice are the same for everyone. Computer players never see a roll before it happens and never change one. After an online game, every phone can check all the rolls.',
@@ -350,6 +353,7 @@ export const en = {
   },
 
   game: {
+    linkWaits: 'Finish or leave this game, then tap the invitation again',
     someoneGoes: 'Someone has to go',
     whoGoes: 'Who is going?',
     howGoes: (name: string) => `${name} is going`,
@@ -393,6 +397,18 @@ export const en = {
     failed: 'The record did not load. Try again.',
   },
 
+  /** What a player says yes to before their first game with people on other phones, and again every few months. */
+  together: {
+    title: 'Playing with others',
+    age: 'You are 13 or older',
+    kind: 'Be kind: no insults, no hate, nothing sexual, in your name or your voice',
+    private: 'Never tell strangers your phone number, address or anything about money',
+    tap: "Tap a player's picture to block or report them",
+    rules: 'The rules',
+    privacy: 'Privacy policy',
+    agree: 'I agree',
+  },
+
   voice: {
     title: 'Voice notes',
     hold: 'Hold the button and talk',
@@ -415,14 +431,14 @@ export const en = {
     soundOn: 'Sound on',
     soundOnly: 'No voice notes in this game',
     soundOff: 'Sound off',
-    mute: 'Mute',
-    unmute: 'Unmute',
+    mute: 'Block',
+    unmute: 'Unblock',
     muteNote: 'No voice notes or reactions from them, in this game or any later one.',
     report: 'Report',
-    reportNote: 'For a voice note that should not have been sent. They are not told who reported them.',
+    reportNote: 'For a name or a voice note that should not be here. They are not told who reported them.',
     reported: 'Report sent',
     hearing: { everyone: 'Everyone', friends: 'Friends only', nobody: 'Nobody' },
-    mutedTitle: 'Muted players',
+    mutedTitle: 'Blocked players',
   },
 
   hud: {
@@ -456,6 +472,13 @@ export const en = {
     yourPlace: (place: number) => `Your place: ${place}`,
     yourTurn: 'Your turn',
     pickToken: 'Pick a token',
+    /** Help for a player's first turns. */
+    tips: {
+      roll: 'Tap here to roll the die',
+      six: 'A six brings a token out',
+      pick: 'Tap a token on the board to move it',
+      climb: 'Up the ladders, down the snakes',
+    },
   },
 
   online: {

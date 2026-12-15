@@ -7,8 +7,10 @@ import type { BotId } from './ai/cast';
 import { type Action, currentPlayer, DASH_STEPS, type GameState } from './engine/game';
 import { type AnyEvent, type AnyState, hasLeft, isSnakes, ofLudo, type PlayId, play, seatOnTurn } from './engine/play';
 import { TRACKS } from './engine/snakes';
+import { buzz } from './haptics';
+import { tipFor } from './help';
 import { m } from './i18n';
-import type { ClientMsg, Link, ServerMsg } from './table/protocol';
+import type { ClientMsg, FaceId, Link, ServerMsg } from './table/protocol';
 import type { Hud, SquareCard } from './ui/hud';
 import { artOf, artUrl, linkOf } from './view/art';
 import type { BoardView } from './view/scene';
@@ -17,6 +19,8 @@ export interface SeatInfo {
   seat: number;
   name: string;
   kind: 'human' | 'bot';
+  /** For a person: the picture they chose for themselves, if they did. */
+  face?: FaceId;
   /** For a bot: which member of the cast it is and the level it plays at. */
   bot?: BotId;
   level?: Level;
@@ -86,6 +90,8 @@ export class Session {
   private dueTimer = 0;
   private decided: { state: AnyState; choice: Choice } | null = null;
   private inputOpen = false;
+  /** Whose turn was asked for last, or -1. */
+  private lastTurn = -1;
   private alive = true;
   /** Online: the connection is being restored, so nothing can be played for the moment. */
   private held = false;
@@ -349,8 +355,10 @@ export class Session {
       this.hud.toast(e.reason === 'threeSixes' ? m.hud.threeSixes(name(e.seat)) : e.reason === 'retry' ? m.hud.noSix : m.hud.noMove);
     } else if (e.type === 'jump') {
       this.hud.travel(e.kind, this.card(e.from), this.card(e.to));
-    } else if (e.type === 'capture') this.hud.toast(m.hud.captured(name(e.by), name(e.seat)));
-    else if (e.type === 'power')
+    } else if (e.type === 'capture') {
+      this.hud.toast(m.hud.captured(name(e.by), name(e.seat)));
+      if (this.isLocalHuman(e.seat) || this.isLocalHuman(e.by)) buzz('hit');
+    } else if (e.type === 'power')
       this.hud.toast(e.kind === 'shield' ? m.hud.shield : e.kind === 'dash' ? m.hud.dash(DASH_STEPS) : m.hud.bonus);
   }
 
@@ -367,6 +375,7 @@ export class Session {
     const seat = seatOnTurn(s);
     const info = this.seats.find((x) => x.seat === seat)!;
     this.hud.setTurn(seat);
+    if (!this.isLocalHuman(seat)) this.lastTurn = seat;
 
     if (this.o.role === 'local' && info.kind === 'bot') {
       // A bot makes up its mind as its turn starts, then takes as long over the
@@ -378,15 +387,18 @@ export class Session {
 
     if (this.isLocalHuman(seat)) {
       this.inputOpen = true;
+      // The turn has come round from somebody else, and the player may be looking elsewhere.
+      if (this.lastTurn !== seat && this.lastTurn >= 0) buzz('turn');
+      this.lastTurn = seat;
       if (s.phase === 'roll' || isSnakes(s)) {
         this.view.setDiceActive(true);
-        this.hud.ask(seat, 'roll');
+        this.hud.ask(seat, 'roll', tipFor(s, seat, 'roll'));
       } else if (new Set(s.legal.map((t) => currentPlayer(s).tokens[t])).size === 1) {
         // Every legal token stands on the same square, so there is no real choice to make.
         this.timer = window.setTimeout(() => this.localInput({ type: 'move', token: s.legal[0] }), 280);
       } else {
         this.view.setPickable(seat, s.legal);
-        this.hud.ask(seat, 'pick');
+        this.hud.ask(seat, 'pick', tipFor(s, seat, 'pick'));
       }
     }
   }

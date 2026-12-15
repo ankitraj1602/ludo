@@ -22,6 +22,8 @@ export interface Env {
   GUESS_LIMIT: number;
   /** Who to write to about privacy, shown on the privacy page (see privacy.ts). An address, or empty until there is one. */
   CONTACT?: string;
+  /** The person who answers complaints about the game, by name. The law in India wants one named on the rules page. */
+  OFFICER?: string;
   /** How many copies of matchmaking each format is split over (see src/matchmaking/protocol.ts). One, unless one is not enough. */
   MATCH_SHARDS?: number;
 }

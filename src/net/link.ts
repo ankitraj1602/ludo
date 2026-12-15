@@ -6,7 +6,7 @@
 // the same table (see online/client.ts), and the server gives the player their
 // seat back.
 
-import { CLOSE, type ClientMsg, PING, PONG, PROTOCOL, type ServerMsg } from '../table/protocol';
+import { CLOSE, type ClientMsg, type FaceId, PING, PONG, PROTOCOL, type ServerMsg } from '../table/protocol';
 
 const configured = (import.meta.env.VITE_SERVER_URL as string | undefined)?.replace(/\/+$/, '');
 
@@ -29,6 +29,8 @@ export type Ended = 'done' | 'moved' | 'lost';
 export interface Who {
   key: string;
   name: string;
+  /** The picture they chose for themselves, if they did. */
+  face?: FaceId;
 }
 
 /** A connection to a table, as the rest of the app uses one. */
@@ -98,7 +100,7 @@ export class Link implements Wire {
         clearTimeout(timer);
         ws.onerror = null;
         const link = new Link(ws);
-        link.send({ t: 'hello', v: PROTOCOL, key: who.key, name: who.name });
+        link.send({ t: 'hello', v: PROTOCOL, key: who.key, name: who.name, face: who.face });
         resolve(link);
       };
     });

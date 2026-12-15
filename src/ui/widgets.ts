@@ -10,8 +10,9 @@ import { m } from '../i18n';
 import { kindOf, type LastGame, type Restored } from '../kept';
 import { canShare, share } from '../platform';
 import { playerName } from '../player';
-import { type About, cleanName, FAMILIES, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
+import { type About, cleanName, FAMILIES, type FaceId, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
 import { sfx } from '../view/audio';
+import { personPicture } from './art/people';
 import { type Child, h, store } from './dom';
 import { type IconId, icon } from './icons';
 
@@ -107,6 +108,8 @@ export function aboutTable(about: About | Promise<About | null>): HTMLElement {
  * string, and half of one is not a letter.
  */
 export const initial = (name: string): string => (Array.from(name.trim())[0] ?? '?').toUpperCase();
+/** A person in a round frame: the picture they chose, or the first letter of their name. */
+export const likeness = (name: string, face?: FaceId | null): Node => (face ? personPicture(face) : document.createTextNode(initial(name)));
 
 export function button(label: string, onclick: () => void, cls = '', picture?: IconId): HTMLButtonElement {
   return h(

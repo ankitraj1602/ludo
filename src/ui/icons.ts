@@ -31,6 +31,8 @@ const PATHS = {
   settings:
     '<path d="M4 7.5h8.5"/><path d="M17.5 7.5H20"/><circle cx="15" cy="7.5" r="2.3"/><path d="M4 16.5h2.5"/><path d="M11.5 16.5H20"/><circle cx="9" cy="16.5" r="2.3"/>',
   data: '<path d="M12 3l7.5 2.9v5.4c0 4.6-3.1 8-7.5 9.7-4.4-1.7-7.5-5.1-7.5-9.7V5.9z"/><path d="M8.8 12l2.3 2.3 4.3-4.7"/>',
+  pencil: '<path d="M5 19l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L9 18z"/><path d="M14.500 6.500l3 3"/>',
+  vibrate: '<rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4.500 9v6M19.500 9v6M2 10.500v3M22 10.500v3"/>',
   check: '<path d="M5 12.6l4.5 4.4L19 7.5"/>',
   trophy:
     '<path d="M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.6c0 3 1.2 4.6 3.4 5"/><path d="M16.5 5.5h2.9c0 3-1.2 4.6-3.4 5"/><path d="M12 14v3.5"/><path d="M8.5 20h7"/><path d="M9.5 17.5h5"/>',
