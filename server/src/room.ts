@@ -35,7 +35,7 @@ import { type Debt, Debts } from './debts';
 import { Meter } from './guard';
 import { failure, log } from './log';
 import { GONE_MS, KEEP_MS } from './player';
-import { type Counted, writeGame } from './records';
+import { type Counted, readAbout, writeGame } from './records';
 import { type Env, matchmakerOf, PASS_HEADER, type Pass } from './shared';
 import { reportVoice, voiceOff } from './voice';
 
@@ -202,6 +202,11 @@ export class TableRoom extends DurableObject<Env> {
         // If this was the report that made it enough, the player is at this table, and is told now.
         const until = await reportVoice(this.env.DB, effect.pid, effect.by, Date.now());
         if (until) await this.settle(table.voiceKnown(effect.pid, until, Date.now()));
+        break;
+      }
+      case 'about': {
+        const about = await readAbout(this.env.DB, effect.pid);
+        await this.settle(table.aboutKnown(effect.pid, about, effect.to, Date.now()));
         break;
       }
       case 'result': {

@@ -60,16 +60,8 @@
   --accent: #ffc857;
   --danger: #ff6b6b;
   --good: #5ee6a8;
-  --art-sky: #0c3a33;
   --art-deep: #061513;
-  --art-glow: #f5c15a;
-  --art-floor: #0f4a40;
-  --art-floor-2: #0a2f29;
-  --art-trim: #e0b050;
   --art-ink: #fff8e6;
-  --show-jewel: inline;
-  --show-modern: none;
-  --show-royal: none;
 }
 [data-theme="modern"] {
   color-scheme: dark;
@@ -93,16 +85,8 @@
   --accent: #72f5d8;
   --danger: #ff6b81;
   --good: #72f5d8;
-  --art-sky: #2a1f8f;
   --art-deep: #0d0a2e;
-  --art-glow: #b06bff;
-  --art-floor: #2b2f9a;
-  --art-floor-2: #171a5c;
-  --art-trim: #72f5d8;
   --art-ink: #ffffff;
-  --show-jewel: none;
-  --show-modern: inline;
-  --show-royal: none;
 }
 [data-theme="royal"] {
   color-scheme: light;
@@ -126,16 +110,8 @@
   --accent: #9a6300;
   --danger: #c62828;
   --good: #1d8a55;
-  --art-sky: #fdf3d8;
   --art-deep: #e9d3a0;
-  --art-glow: #ffffff;
-  --art-floor: #f7ecd2;
-  --art-floor-2: #e2cc9c;
-  --art-trim: #c9962e;
   --art-ink: #1b2340;
-  --show-jewel: none;
-  --show-modern: none;
-  --show-royal: inline;
 }
 /* An element that carries a look inside another one writes in its own ink. */
 [data-theme] {
@@ -297,8 +273,14 @@ body {
   transform: scale(0.98);
 }
 .game-card .art {
+  /* As high as the card and against its right side; on the left, where the name is, it fades into the card. */
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: auto;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%);
+  mask-image: linear-gradient(90deg, transparent, #000 38%);
 }
 .game-card b {
   position: absolute;
@@ -340,10 +322,21 @@ body {
   border: 1px solid var(--line);
   background: var(--art-deep);
 }
-/* There the drawing is not shared with a name: all of it shows, moved over so that what is in it sits in the middle. */
+/* There the picture is not shared with a name: what is in it sits in the middle, and it fades out to both sides. */
 .game-art .art {
-  overflow: visible;
-  transform: translateX(-13%);
+  display: block;
+  height: 100%;
+  width: auto;
+  margin: 0 auto;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22% 78%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 22% 78%, transparent);
+}
+.game-art .art.jewel {
+  width: 100%;
+  object-fit: cover;
+  object-position: 100% 6%;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 @media (max-height: 620px) {
   .game-art {
@@ -488,7 +481,12 @@ body {
   background: var(--art-deep);
 }
 .theme-card .pair .art {
+  width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 85% 40%;
 }
 .theme-card .foot {
   display: flex;
@@ -2268,4 +2266,64 @@ p.legend .ico:not(:first-child) {
     opacity: 0;
     transform: translateX(-50%) scale(0.9);
   }
+}
+/* A person at the table, tapped: who they are, and how many games they have played, won and lost. */
+.person-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.person-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.about {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.about caption {
+  padding-bottom: 6px;
+  text-align: left;
+  color: var(--mute);
+  font-size: 13px;
+}
+.about th {
+  color: var(--mute);
+  font-size: 12px;
+  font-weight: 600;
+}
+.about th .ico {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 0 auto 2px;
+  color: var(--accent);
+}
+.about th[scope="row"] {
+  padding-right: 6px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+}
+.about th[scope="row"] .ico {
+  display: inline-block;
+  margin: 0 8px -5px 0;
+}
+.about th[scope="col"] {
+  width: 58px;
+}
+.about td {
+  padding: 9px 4px;
+  font-size: 19px;
+  font-weight: 800;
+  text-align: center;
+}
+.about tr + tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+.versus {
+  font-weight: 700;
+  text-align: center;
 }

@@ -61,7 +61,7 @@ export interface HudHandlers {
   onEmote?: (emoji: string) => void;
   /** The player tapped a bot's picture. */
   onBot?: (bot: BotId) => void;
-  /** The player tapped another person's picture. */
+  /** The player tapped a person's picture, their own included. Only in a game with people on other phones. */
   onPerson?: (seat: number) => void;
   onSpeed: (fast: boolean) => void;
   voice?: VoiceHandlers;
@@ -361,8 +361,8 @@ export class Hud {
     const bot = info.kind === 'bot' ? info.bot : undefined;
     if (!bot) {
       const letter = initial(info.name);
-      // Somebody on another phone can be tapped: whoever runs a room may have something to do about them.
-      if (info.owner !== 'remote' || !handlers.onPerson) return h('div', { class: 'avatar' }, letter);
+      // With people on other phones, everybody can be tapped: to see how they have done, and to mute or report them.
+      if (!handlers.onPerson) return h('div', { class: 'avatar' }, letter);
       return h('button', { class: 'avatar person', title: info.name, onclick: () => handlers.onPerson?.(info.seat) }, letter);
     }
     return h(

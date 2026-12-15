@@ -24,10 +24,19 @@ import { type Group, keepGroup, parseGroup } from '../groups';
 import { m } from '../i18n';
 import { type FormatId, isFormat, isId } from '../matchmaking/protocol';
 import type { Ended, Who, Wire } from '../net/link';
-import { noteCounted, noteGameOn } from '../record';
+import { cleanAbout, noteCounted, noteGameOn } from '../record';
 import type { SeatInfo } from '../session';
 import { load, save } from '../storage';
-import { type ClientMsg, cleanName, type LobbyInfo, ROOM_BOTS, type ServerMsg, type StartMsg, unpackVoice } from '../table/protocol';
+import {
+  type About,
+  type ClientMsg,
+  cleanName,
+  type LobbyInfo,
+  ROOM_BOTS,
+  type ServerMsg,
+  type StartMsg,
+  unpackVoice,
+} from '../table/protocol';
 
 /** How the player came to be online, which decides what an answer from the server means. */
 export type Mode = { kind: 'anyone'; format: FormatId; tries: number } | { kind: 'room' } | { kind: 'group'; id: string };
@@ -125,6 +134,9 @@ const LIVE = 'live';
 export const TICK_MARGIN_MS = 250;
 export const TICK_STAGGER_MS = 350;
 
+/** How long the player is kept waiting to see somebody's record before being told it did not come. */
+export const ABOUT_MS = 6000;
+
 /** The game this phone was in, kept so that it can be gone back to after the app was closed. */
 interface Live {
   at: string;
@@ -191,6 +203,9 @@ export class Online {
   private fair: Partial<FairSecret> = {};
   /** Where the dice check starts, if this phone did not see the game from its first roll. */
   private base: Base | null = null;
+  /** What the server has said about the people in this game, by seat, and who is waiting to hear. */
+  private abouts = new Map<number, About>();
+  private asking = new Map<number, ((about: About | null) => void)[]>();
 
   constructor(
     private host: Host,
@@ -235,6 +250,7 @@ export class Online {
     this.link?.close();
     this.link = this.mode = this.at = this.lobbyInfo = this.game = null;
     this.recovering = this.resuming = false;
+    this.forgetAbouts();
     clearTimeout(this.timer);
     save(LIVE, null);
   }
@@ -261,6 +277,40 @@ export class Online {
   /** Say something to the table: what the one who runs a room chooses, and the word to start. */
   send(msg: ClientMsg): void {
     this.link?.send(msg);
+  }
+
+  /**
+   * How many games the person in this seat has played and won. Asked of the
+   * server once a game. Null if no answer came.
+   */
+  about(seat: number): Promise<About | null> {
+    const known = this.abouts.get(seat);
+    if (known) return Promise.resolve(known);
+    if (!this.link) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const waiting = this.asking.get(seat) ?? [];
+      const answer = (about: About | null) => {
+        clearTimeout(timer);
+        resolve(about);
+      };
+      const timer = setTimeout(() => {
+        this.asking.set(
+          seat,
+          (this.asking.get(seat) ?? []).filter((x) => x !== answer),
+        );
+        resolve(null);
+      }, ABOUT_MS);
+      this.asking.set(seat, [...waiting, answer]);
+      if (!waiting.length) this.send({ t: 'about', seat });
+    });
+  }
+
+  /** Nobody is told any more about the people in the last game. */
+  private forgetAbouts(): void {
+    const waiting = [...this.asking.values()].flat();
+    this.abouts.clear();
+    this.asking.clear();
+    for (const answer of waiting) answer(null);
   }
 
   /** Send a voice note to the table. */
@@ -402,6 +452,15 @@ export class Online {
         // Too much was asked of the server from this address. Trying again at once would only make it worse.
         if (this.game || this.resuming) return this.cut('lost');
         return this.fail('busy');
+      case 'about': {
+        const seat = Number(msg.seat);
+        const about = cleanAbout(msg.about);
+        this.abouts.set(seat, about);
+        const waiting = this.asking.get(seat) ?? [];
+        this.asking.delete(seat);
+        for (const answer of waiting) answer(about);
+        return;
+      }
       case 'voice':
         return this.host.voiceOff(Number(msg.off) || 0);
       case 'due':
@@ -458,6 +517,7 @@ export class Online {
   private started(link: Wire, msg: StartMsg): void {
     clearTimeout(this.timer);
     const resumed = msg.resumed === true;
+    this.forgetAbouts();
     this.base = resumed ? { state: msg.state, drawn: Number(msg.drawn) || 0 } : null;
     this.fair = { commit: String(msg.commit) };
     const parsed = parseGroup(msg.group);

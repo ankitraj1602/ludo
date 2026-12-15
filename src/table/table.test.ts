@@ -5,6 +5,7 @@ import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../engine
 import { verifyGame } from '../fair';
 import type { FormatId } from '../matchmaking/protocol';
 import {
+  type About,
   type ClientMsg,
   PID_LENGTH,
   PROTOCOL,
@@ -995,6 +996,42 @@ describe('Snakes & Ladders at a table', () => {
         .sort(),
     ).toEqual([first, others[1]].map((c) => pid('abcd'.indexOf(c) + 1)).sort());
     expect(played.players.filter((p) => p.won).length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('looking at a person at the table', () => {
+  const about = { ludo: [12, 5], snakes: [3, 0] } satisfies About;
+
+  it('asks the database once, and tells whoever looks', () => {
+    const room = strangers('table');
+    for (const [i, conn] of ['a', 'b', 'c', 'd'].entries()) room.hello(conn, i + 1);
+    const seat = room.views.get('a')!.start.you;
+    room.say('b', { t: 'about', seat });
+    expect(room.effect('about')).toEqual([{ type: 'about', pid: pid(1), to: 'b' }]);
+    room.take(room.table.aboutKnown(pid(1), about, 'b', room.now));
+    expect(room.last('b', 'about')).toEqual({ t: 'about', seat, about });
+    // The next to look is told at once, even after the server has slept.
+    room.reborn();
+    room.say('c', { t: 'about', seat });
+    expect(room.last('c', 'about')).toEqual({ t: 'about', seat, about });
+    expect(room.effect('about').length).toBe(1);
+    expect(room.got('a', 'about')).toEqual([]);
+  });
+
+  it('is for people in the game, and shows only people who are in it', () => {
+    const room = strangers('table');
+    room.hello('a', 1);
+    room.hello('b', 2);
+    // Before the game there are no seats to look at.
+    room.say('a', { t: 'about', seat: 0 });
+    room.now = 1_010_000;
+    room.say('a', { t: 'tick' });
+    const { you, seats } = room.views.get('a')!.start;
+    const bot = seats.find((s) => s.kind === 'bot')!.seat;
+    for (const seat of [you, bot, 9, 'x']) room.take(room.table.message('a', { t: 'about', seat }, room.now));
+    room.take(room.table.message('nobody', { t: 'about', seat: you }, room.now));
+    expect(room.effect('about')).toEqual([]);
+    expect(room.got('a', 'about')).toEqual([]);
   });
 });
 

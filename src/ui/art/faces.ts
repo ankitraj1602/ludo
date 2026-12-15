@@ -1,8 +1,7 @@
 // The faces of the computer players.
 //
-// Each is a head and shoulders in a round frame, drawn here by hand like every
-// other picture in the game (see kit.ts): a light side and a dark side, and a
-// gloss where the light strikes. Who they are is in the catalogue of words and
+// Each is a head and shoulders in a round frame, drawn in code: a light side
+// and a dark side, and a gloss where the light strikes. Who they are is in the catalogue of words and
 // how they play is in ai/; this file is only what they look like.
 //
 // A face is put together from the same few parts (a head, eyes, brows, a nose,

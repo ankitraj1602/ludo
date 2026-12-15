@@ -17,6 +17,7 @@
 // rows written, of which this is one for each player and game.
 
 import {
+  type About,
   type Cell,
   FAMILIES,
   type Family,
@@ -200,6 +201,19 @@ export async function readRecord(
     if (family) standings[family] = standingOf(row);
   }
   return { standings, friends: ((pairs.results ?? []) as PairRow[]).map((row) => friendOf(row, pid)) };
+}
+
+/** What others at a table may know of a player: games against people and how many were won, and nothing else of the record. */
+export async function readAbout(db: D1Database, pid: string): Promise<About> {
+  const rows = await db
+    .prepare('SELECT family, played, won FROM tallies WHERE pid = ?1')
+    .bind(pid)
+    .all<{ family: string; played: number; won: number }>();
+  const of = (family: Family): Cell => {
+    const row = rows.results.find((x) => x.family === family);
+    return row ? [row.played, row.won] : [0, 0];
+  };
+  return { ludo: of('ludo'), snakes: of('snakes') };
 }
 
 /** The statements that remove a player from the records: their own rows, and every pair they are one of. */

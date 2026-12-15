@@ -10,7 +10,7 @@ import { m } from '../i18n';
 import { kindOf, type LastGame, type Restored } from '../kept';
 import { canShare, share } from '../platform';
 import { playerName } from '../player';
-import { cleanName, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
+import { type About, cleanName, FAMILIES, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type Child, h, store } from './dom';
 import { type IconId, icon } from './icons';
@@ -61,6 +61,46 @@ export function counts(played: number, won: number): HTMLElement {
 }
 
 /** A button with its word, and before the word a drawing of what it does, if it is given one. */
+/**
+ * How many games a person has played against people, won and lost, for each of
+ * the two games: a drawing and a word over each column, a drawing and the name
+ * of the game before each row. What has yet to come from the server shows as
+ * dots until it does.
+ */
+export function aboutTable(about: About | Promise<About | null>): HTMLElement {
+  const cells = FAMILIES.map(() => [0, 1, 2].map(() => h('td', {}, '…')));
+  const node = h(
+    'table',
+    { class: 'about' },
+    h('caption', {}, m.person.record),
+    h(
+      'tr',
+      {},
+      h('td', {}),
+      ...(
+        [
+          ['die', m.me.played],
+          ['trophy', m.me.won],
+          ['cross', m.me.lost],
+        ] as const
+      ).map(([picture, word]) => h('th', { scope: 'col' }, icon(picture), word)),
+    ),
+    ...FAMILIES.map((family, i) => h('tr', {}, h('th', { scope: 'row' }, icon(GAME_ICONS[family]), m.games[family]), ...cells[i])),
+  );
+  const show = (known: About | null): void => {
+    if (!known) return node.replaceChildren(h('caption', {}, m.person.failed));
+    FAMILIES.forEach((family, i) => {
+      const [played, won] = known[family];
+      [played, won, played - won].forEach((n, j) => {
+        cells[i][j].textContent = String(Math.max(0, n));
+      });
+    });
+  };
+  if (about instanceof Promise) void about.then(show);
+  else show(about);
+  return node;
+}
+
 /**
  * The letter that stands for a player who has no picture: the first of their
  * name, whole. A name may begin with a letter that takes two units of a

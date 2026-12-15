@@ -17,16 +17,13 @@ import { setTheme, THEME_IDS, theme } from '../../theme';
 import { sfx } from '../../view/audio';
 import { type Hearing, setVoice, unmute, voiceSettings } from '../../voice/settings';
 import { portrait } from '../art/faces';
-import { ludoArt } from '../art/ludo';
-import { snakesArt } from '../art/snakes';
+import { picture } from '../art/pictures';
 import { type Child, h, store } from '../dom';
 import { type IconId, icon } from '../icons';
 import { beatenAt } from '../records';
 import type { Shell } from '../shell';
 import { button, counts, kindLabel, medal, nameInput, segmented } from '../widgets';
 import { groupCard } from './groups';
-
-const ART: Record<Family, (whole?: boolean) => SVGSVGElement> = { ludo: ludoArt, snakes: snakesArt };
 
 /** Something to tap that makes the sound of a tap. */
 const tap = (open: () => void) => () => {
@@ -61,7 +58,7 @@ export function homeScreen(app: Shell): void {
     h(
       'button',
       { class: 'game-card', onclick: tap(() => app.game(family)) },
-      ART[family](),
+      picture(family),
       h('b', {}, m.games[family]),
       h('span', { class: 'enter' }, icon('arrow')),
     );
@@ -79,7 +76,7 @@ export function gameScreen(app: Shell, family: Family): void {
   // With anyone, a game that comes in one size only needs no question asked.
   const sizes = formatsOf(family);
   app.sheet(m.games[family], () => app.home(), [
-    h('div', { class: 'game-art' }, ART[family](true)),
+    h('div', { class: 'game-art' }, picture(family)),
     row('computer', m.home.computer, () => app.setup('computer', family), { note: m.home.computerNote }),
     row('phone', m.home.phone, () => app.setup('phone', family), { note: m.home.phoneNote }),
     SERVER && row('online', m.home.online, () => (sizes.length > 1 ? app.find(family) : app.anyone(sizes[0])), { note: m.home.onlineNote }),
@@ -312,7 +309,7 @@ export function themesScreen(app: Shell): void {
             app.themes();
           }),
         },
-        h('span', { class: 'pair' }, ludoArt(), snakesArt()),
+        h('span', { class: 'pair' }, picture('ludo', id), picture('snakes', id)),
         h('span', { class: 'foot' }, h('b', {}, m.themes.names[id]), h('span', { class: 'mark' }, id === chosen && icon('check'))),
       ),
     ),

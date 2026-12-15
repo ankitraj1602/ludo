@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Played } from '../../src/table/table';
-import { forgetStatements, readRecord, sweepStatements, writeGame } from './records';
+import { forgetStatements, readAbout, readRecord, sweepStatements, writeGame } from './records';
 import { database } from './testdb';
 
 const A = 'a'.repeat(32);
@@ -75,6 +75,14 @@ describe("the players' records", () => {
     expect(standings.ludo).toMatchObject({ played: 1, won: 1 });
     expect(standings.snakes).toMatchObject({ played: 1, won: 0 });
     expect(friends).toEqual([{ pid: B, name: 'Ravi', ludo: [1, 1, 0], snakes: [1, 0, 1], at: now }]);
+  });
+
+  it('show others how many games were played and won, and nothing more', async () => {
+    expect(await readAbout(db, A)).toEqual({ ludo: [0, 0], snakes: [0, 0] });
+    await write(game('g1', [A, B], [A]));
+    await write(game('g2', [A, B], [B]));
+    await write(game('g3', [A, B], [B], { family: 'snakes' }));
+    expect(await readAbout(db, A)).toEqual({ ludo: [2, 1], snakes: [1, 0] });
   });
 
   it('count a game once, however often it is written', async () => {

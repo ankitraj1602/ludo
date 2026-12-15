@@ -24,6 +24,7 @@ export function database(): { db: D1Database; raw: DatabaseSync } {
     return {
       bind: (...bound: Value[]) => statement(sql, bound),
       run,
+      all: async () => run(),
       first: async () => run().results[0] ?? null,
     };
   };

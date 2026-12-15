@@ -387,6 +387,12 @@ export const en = {
     verifiedAll: (rolls: number) => `Dice verified: all ${rolls} rolls match the seed locked before the first roll.`,
   },
 
+  /** What is shown of another person at the table: how many games, in the words of `me`. */
+  person: {
+    record: 'Online games',
+    failed: 'The record did not load. Try again.',
+  },
+
   voice: {
     title: 'Voice notes',
     hold: 'Hold the button and talk',

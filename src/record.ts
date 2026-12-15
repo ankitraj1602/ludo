@@ -12,6 +12,7 @@
 
 import { load, save } from './storage';
 import {
+  type About,
   type Cell,
   cleanName,
   type Family,
@@ -74,6 +75,12 @@ export function cleanStanding(raw: unknown): Standing {
     friends: cell(raw.friends),
     table: Object.fromEntries(TABLE_KEYS.map((key) => [key, cell(table[key])])) as Record<TableKey, Cell>,
   };
+}
+
+/** What may be known of somebody else at the table, as it came over the network, made safe to show. */
+export function cleanAbout(raw: unknown): About {
+  const r = isObject(raw) ? raw : {};
+  return { ludo: cell(r.ludo), snakes: cell(r.snakes) };
 }
 
 /** The friends in a list that came over the network or out of storage: those that are friends, the latest first. */

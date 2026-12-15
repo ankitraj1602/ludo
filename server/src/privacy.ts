@@ -8,7 +8,7 @@
 import { APP, pageOf, reachOf } from './pages';
 import type { Env } from './shared';
 
-const UPDATED = '12 December 2026';
+const UPDATED = '15 December 2026';
 
 export function privacyPage(env: Env): Response {
   const reach = reachOf(env.CONTACT);
@@ -44,8 +44,9 @@ and is held by them, not by us.</p>
 <li><strong>A player number.</strong> It is worked out from your key and cannot be turned back into it.</li>
 <li><strong>Your record:</strong> for Ludo and for Snakes &amp; Ladders, how many games you played against other people
 and how many you won, your runs of wins, and the same counted by who you played with (anyone, or friends) and by the
-size of the table, next to your player number. Only numbers: no name, and nothing about any single game. Only you can
-see it.</li>
+size of the table, next to your player number. Only numbers: no name, and nothing about any single game. People in the
+same online game as you can tap your picture and see how many games of Ludo and of Snakes &amp; Ladders you have played
+and won. The rest of it only you can see.</li>
 <li><strong>You and each friend:</strong> for every person you have played with in a room, both player numbers, the names
 the two of you typed, how many games you played together and how many each of you won. The two of you can see this, and
 nobody else. People you meet in games with anyone are not kept like this.</li>

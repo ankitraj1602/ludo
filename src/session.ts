@@ -5,7 +5,7 @@
 import { Bot, type BotMemory, type Choice, characterOf, type Level } from './ai/bots';
 import type { BotId } from './ai/cast';
 import { type Action, currentPlayer, DASH_STEPS, type GameState } from './engine/game';
-import { type AnyEvent, type AnyState, hasLeft, isSnakes, ofLudo, play, seatOnTurn } from './engine/play';
+import { type AnyEvent, type AnyState, hasLeft, isSnakes, ofLudo, type PlayId, play, seatOnTurn } from './engine/play';
 import { TRACKS } from './engine/snakes';
 import { m } from './i18n';
 import type { ClientMsg, Link, ServerMsg } from './table/protocol';
@@ -122,6 +122,11 @@ export class Session {
   /** The game has been played to its end. */
   get over(): boolean {
     return this.state.phase === 'over';
+  }
+
+  /** Which game this is. */
+  get mode(): PlayId {
+    return this.state.mode;
   }
 
   get viewSeat(): number {

@@ -187,6 +187,13 @@ export interface Standing {
   table: Record<TableKey, Cell>;
 }
 
+/**
+ * What anybody at a table may know about a person at it: games played against
+ * people and games won, in each of the two games. No more of a record than
+ * this is shown to others.
+ */
+export type About = Record<Family, Cell>;
+
 /** Games two people played in the same room: how many, and how many each won when the other did not. */
 export type Versus = [together: number, mine: number, theirs: number];
 
@@ -293,6 +300,8 @@ export type ServerMsg =
   | { t: 'score'; group: GroupWire }
   /** A game against people has been counted: the player's record in that game as it now stands, and the friends who were in it. */
   | { t: 'stats'; family: Family; standing: Standing; friends: FriendRecord[] }
+  /** The answer to `about`: what may be known of the person in this seat. */
+  | { t: 'about'; seat: number; about: About }
   /** Nobody else came. The phone plays its game against computer players by itself. */
   | { t: 'alone' }
   /** The table has no seat for this player: it is full, or its game has started. */
@@ -320,6 +329,8 @@ export type ClientMsg =
   | { t: 'remove'; seat: number }
   /** In a game with strangers: the player in this seat sent a voice note that should not have been sent. */
   | { t: 'report'; seat: number }
+  /** During a game: how many games the person in this seat has played and won. */
+  | { t: 'about'; seat: number }
   /** Leaving on purpose. A connection that simply closes is a player who may come back. */
   | { t: 'bye' };
 

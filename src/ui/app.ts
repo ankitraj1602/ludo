@@ -35,9 +35,9 @@ import { identify, playerId, playerKey, playerName } from '../player';
 import { myRecord } from '../record';
 import { botSeat, type SeatInfo, Session, type SessionOptions } from '../session';
 import { noteFinish, noteStart } from '../stats';
-import { type ClientMsg, CODE_LENGTH, cleanCode, type Family, type LobbyInfo } from '../table/protocol';
+import { type About, type ClientMsg, CODE_LENGTH, cleanCode, type Family, familyOf, type LobbyInfo } from '../table/protocol';
 import { sfx } from '../view/audio';
-import type { BoardView } from '../view/scene';
+import { type BoardView, SEAT_COLORS } from '../view/scene';
 import { type Child, h } from './dom';
 import { Hud } from './hud';
 import { type IconId, icon } from './icons';
@@ -61,7 +61,7 @@ import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
 import { VoiceDesk } from './voice';
-import { button, counts, flash, kindLabel, myName } from './widgets';
+import { aboutTable, button, counts, flash, initial, kindLabel, myName } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
@@ -414,7 +414,7 @@ export class App implements Shell, Host {
       onRoll: () => this.session?.roll(),
       onEmote: o.role === 'local' ? undefined : (emoji) => this.session?.sendEmote(emoji),
       onBot: (id) => this.profile(id, () => this.dismiss(), true),
-      onPerson: (seat) => this.person(seat),
+      onPerson: voiced ? (seat) => this.person(seat) : undefined,
       onSpeed: (fast) => {
         this.view.speed = fast ? 2 : 1;
       },
@@ -539,8 +539,9 @@ export class App implements Shell, Host {
   }
 
   /**
-   * The player tapped somebody else's picture. Anybody can stop hearing them,
-   * and report a stranger's voice note. Whoever runs a room of friends may
+   * The player tapped somebody's picture. It shows how many games they have
+   * played and won; their own picture shows their own. Anybody can stop hearing
+   * somebody else, and report a stranger's voice note. Whoever runs a room of friends may
    * also take a player who is away out of the game.
    */
   private person(seat: number): void {
@@ -548,10 +549,21 @@ export class App implements Shell, Host {
     const info = session?.seats.find((s) => s.seat === seat);
     if (!session || !info || session.over || !this.net.active) return;
     const mayRemove = !this.net.strangers && session.host === session.viewSeat && info.link === 'cover';
-    const about = this.voice.actions(seat, () => this.dismiss());
-    if (!mayRemove && !about.length) return;
+    const me = seat === session.viewSeat;
+    const mine = myRecord();
+    const own: About = { ludo: [mine.ludo.played, mine.ludo.won], snakes: [mine.snakes.played, mine.snakes.won] };
+    // A friend: how the two of them stand, in the game that is on.
+    const friend = info.pid ? mine.friends.find((x) => x.pid === info.pid) : undefined;
+    const versus = friend?.[familyOf(session.mode)];
     this.dialog(
-      h('h2', {}, mayRemove ? m.game.removeTitle(info.name) : info.name),
+      h(
+        'div',
+        { class: 'person-head', style: `--c:${SEAT_COLORS[seat]}` },
+        h('div', { class: 'avatar' }, initial(info.name)),
+        h('h2', {}, mayRemove ? m.game.removeTitle(info.name) : info.name),
+      ),
+      aboutTable(me ? own : this.net.about(seat)),
+      versus && versus[0] > 0 ? h('p', { class: 'versus' }, m.game.versus(info.name, versus[1], versus[2])) : null,
       ...(mayRemove
         ? [
             h('p', { class: 'fine' }, m.game.removeText),
@@ -565,7 +577,7 @@ export class App implements Shell, Host {
             ),
           ]
         : []),
-      ...about,
+      ...this.voice.actions(seat, () => this.dismiss()),
       button(mayRemove ? m.game.stay : m.close, () => this.dismiss(), 'ghost'),
     );
   }

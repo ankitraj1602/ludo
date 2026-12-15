@@ -31,6 +31,7 @@ import { drawsSince } from '../engine/rng';
 import { commitText } from '../fair';
 import { FORMATS, type FormatId } from '../matchmaking/protocol';
 import {
+  type About,
   CLOSE,
   cleanName,
   cleanSettings,
@@ -143,6 +144,8 @@ interface Seat {
   spoke?: number;
   /** The seats this person has reported in this game. */
   reported?: number[];
+  /** What others may know of this person, once somebody has asked: the database is asked once a game, however many look. */
+  about?: About;
 }
 
 interface Game {
@@ -207,6 +210,8 @@ export type Effect =
   | { type: 'closed'; format: FormatId; lobby: string }
   /** One stranger reported another's voice notes: `by` reported `pid`. */
   | { type: 'report'; pid: string; by: string }
+  /** Somebody wants to know about a player: read it, and say so with `aboutKnown`. */
+  | { type: 'about'; pid: string; to: string }
   /** Write the table to storage now. */
   | { type: 'save' }
   /** Nobody is connected: come back at this time (see `alarm`). */
@@ -353,6 +358,7 @@ export class Table {
       else if (raw.t === 'tick') this.tick(conn);
       else if (raw.t === 'remove') this.remove(conn, raw.seat);
       else if (raw.t === 'report') this.report(conn, raw.seat);
+      else if (raw.t === 'about') this.about(conn, raw.seat);
       else if (raw.t === 'bye') this.gone(conn, true);
     });
   }
@@ -379,6 +385,17 @@ export class Table {
         p.quiet = until;
         if (news) this.send(p.conn, { t: 'voice', off: until });
       }
+    });
+  }
+
+  /** What the database has about a player that the connection `to` asked about. It is kept for whoever asks next. */
+  aboutKnown(pid: string, about: About, to: string, now: number): Output {
+    return this.run(now, () => {
+      const seats = this.s.game?.seats;
+      const whom = seats?.find((x) => x.pid === pid);
+      if (!whom) return;
+      whom.about = about;
+      if (seats?.some((x) => x.conn === to)) this.send(to, { t: 'about', seat: whom.seat, about });
     });
   }
 
@@ -798,6 +815,16 @@ export class Table {
     if (by.reported?.includes(whom.seat)) return;
     by.reported = [...(by.reported ?? []), whom.seat];
     this.out.effects.push({ type: 'report', pid: whom.pid, by: by.pid });
+  }
+
+  /** A player looks at somebody else at the table. Only people who are in the same game may, and only at each other. */
+  private about(conn: string, raw: unknown): void {
+    const seats = this.s.game?.seats;
+    const by = seats?.find((x) => x.conn === conn);
+    const whom = seats?.find((x) => x.seat === raw);
+    if (!by || !whom?.pid || whom === by) return;
+    if (whom.about) this.send(conn, { t: 'about', seat: whom.seat, about: whom.about });
+    else this.out.effects.push({ type: 'about', pid: whom.pid, to: conn });
   }
 
   private act(conn: string, raw: unknown): void {

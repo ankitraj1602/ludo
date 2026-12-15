@@ -8,6 +8,7 @@ import { emptyStanding, myRecord, wanted } from '../record';
 import { load, save } from '../storage';
 import { type ClientMsg, type GroupWire, type LobbyInfo, packVoice, type ServerMsg, type StartMsg, VOICE_TO } from '../table/protocol';
 import {
+  ABOUT_MS,
   type GameOnShow,
   type Host,
   LIVE_MS,
@@ -456,6 +457,31 @@ describe('a game', () => {
     // The game's clock is the game's own business: the waiting room's is not running.
     await settle(10_000);
     expect(wire.sent).toEqual([]);
+  });
+
+  it('asks about a person once a game, and gives up when no answer comes', async () => {
+    const wire = await playing();
+    const first = net.about(2);
+    const second = net.about(2);
+    expect(wire.sent).toEqual([{ t: 'about', seat: 2 }]);
+    wire.say({ t: 'about', seat: 2, about: { ludo: [4, 1], snakes: ['x', -1] } } as unknown as ServerMsg);
+    const about = { ludo: [4, 1], snakes: [0, 0] };
+    expect(await first).toEqual(about);
+    expect(await second).toEqual(about);
+    expect(await net.about(2)).toEqual(about);
+    expect(wire.sent.length).toBe(1);
+
+    // No answer: the player is told so, and may ask again.
+    const silent = net.about(1);
+    await settle(ABOUT_MS);
+    expect(await silent).toBeNull();
+    void net.about(1);
+    expect(wire.sent.length).toBe(3);
+
+    // Another game, other people.
+    wire.say(start());
+    void net.about(2);
+    expect(wire.sent.length).toBe(4);
   });
 
   it('names the seats safely: computer players in this phone’s language, and nothing it was not sent', () => {
