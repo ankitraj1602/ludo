@@ -1,0 +1,20 @@
+{
+  "name": "ludo-baithak-logo",
+  "private": true,
+  "dependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/khand": "^5.3.1",
+    "@fontsource/lilita-one": "^5.3.1",
+    "@fontsource/modak": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "@fontsource/rozha-one": "^5.3.1",
+    "@fontsource/yatra-one": "^5.3.1",
+    "clipper-lib": "^6.4.2",
+    "esbuild": "^0.28.2",
+    "fontkit": "^3.1.1",
+    "puppeteer-core": "^26.2.0",
+    "three": "^0.170.0",
+    "three-gpu-pathtracer": "^0.0.23",
+    "three-mesh-bvh": "^0.7.8"
+  }
+}
