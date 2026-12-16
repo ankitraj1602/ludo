@@ -7,6 +7,8 @@ mkdir -p shots
 fail() {
   echo "::error::$1"
   adb logcat -d -b crash | tail -60
+  # The reason in short, on the run's own page.
+  adb logcat -d -b crash | grep -E 'FATAL|Exception|Error|Caused by' | head -8 | cut -c1-400 | sed 's/^/::error::/'
   adb exec-out screencap -p > shots/failed.png
   exit 1
 }
