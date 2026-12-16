@@ -106,7 +106,7 @@ For players aged 13 and over. Questions or trouble: support@sandboxmoney.com
 
 | What | Size | State |
 | --- | --- | --- |
-| App icon | 512 × 512 PNG | waits for the logo, which is being made outside (`design/brief/`) |
+| App icon | 512 × 512 PNG | waits for the logo, which is being made outside (`design/brief/image-requirements.md`) |
 | Feature graphic | 1024 × 500 | waits for the logo |
 | Phone screenshots | 2 to 8, 1080 × 1920 or taller | taken from the phone, kept in `docs/store/screenshots/` |
 
