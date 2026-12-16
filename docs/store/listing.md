@@ -106,8 +106,8 @@ For players aged 13 and over. Questions or trouble: support@sandboxmoney.com
 
 | What | Size | State |
 | --- | --- | --- |
-| App icon | 512 × 512 PNG | waits for the choice of a logo (`design/logo/`) |
+| App icon | 512 × 512 PNG | waits for the logo, which is being made outside (`design/brief/`) |
 | Feature graphic | 1024 × 500 | waits for the logo |
 | Phone screenshots | 2 to 8, 1080 × 1920 or taller | taken from the phone, kept in `docs/store/screenshots/` |
 
-The large Ludo and Snakes & Ladders pictures inside the app were made with an AI picture generator. Declare every screenshot that shows one when it is uploaded. The logo was not: it is modelled and rendered from type.
+The large Ludo and Snakes & Ladders pictures inside the app were made with an AI picture generator. Declare every screenshot that shows one when it is uploaded. If the logo, icon or banner is made with an AI tool, declare that too.

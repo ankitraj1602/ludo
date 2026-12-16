@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @import "/node_modules/@fontsource-variable/baloo-2/index.css";
+  * { box-sizing: border-box; margin: 0 }
+  html { height: 100%; overflow: hidden }
+  /* A fixed width: Chrome opens no window narrower than 500. */
+  body { width: 390px; height: 844px; overflow: hidden }
+  body { display: flex; flex-direction: column; font: 700 15px "Baloo 2 Variable", sans-serif; color: #fff }
+  .table { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5px; min-height: 0 }
+  .board { display: block; width: 100%; overflow: visible }
+  .line { display: flex; justify-content: space-between; align-items: center; padding: 0 8px }
+  .tag { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 4px; border-radius: 99px; background: rgba(8, 14, 26, .72); border: 2px solid transparent }
+  .tag.r { flex-direction: row-reverse; padding: 0 4px 0 14px }
+  .tag.on { border-color: var(--c); box-shadow: 0 0 14px var(--c) }
+  .pic { width: 30px; height: 30px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2.5px var(--c) }
+  .pic svg { display: block; width: 100%; height: 100% }
+  .menu { width: 44px; height: 40px; border-radius: 14px; background: rgba(8, 14, 26, .72); display: grid; align-content: center; justify-items: center; gap: 4px }
+  .menu i { width: 18px; height: 2.5px; border-radius: 2px; background: #fff }
+  .rollbar { margin: 0 8px 10px; height: 54px; border-radius: 18px; display: grid; place-items: center; font-size: 22px; font-weight: 800; color: #2a1608; background: linear-gradient(#ffd166, #f5a524); box-shadow: 0 4px 18px rgba(0, 0, 0, .35) }
+</style>
+<script type="module" src="./boards.js"></script>
