@@ -1282,7 +1282,7 @@ select.input option {
 /* The menu: one button between the two tags above the board, and what opens under it. */
 .topbar {
   position: absolute;
-  top: calc(3px + var(--safe-t));
+  top: calc(var(--board-top, 46px) - 43px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
@@ -2228,6 +2228,7 @@ p.legend .ico:not(:first-child) {
     transform: translateY(-50%);
   }
   .topbar {
+    top: calc(3px + var(--safe-t));
     left: 8px;
     transform: none;
   }

@@ -218,12 +218,10 @@ What is kept about a player is little: on the phone, their name, records, medals
 
 ## The board on a phone
 
-The screen belongs to the board. Above it there is one row with two small tags (a picture and a name) and the menu button; below it, the other two tags and the button to roll. Sound, speed and leaving are in the menu. `insets` in `src/ui/hud.ts` is the room all this takes, and `styles.css` lays it out to match.
+Above the board there is one row with two small tags (a picture and a name) and the menu button; below it, the other two tags; and at the bottom the button to roll. Sound, speed and leaving are in the menu. `insets` in `src/ui/hud.ts` is the room all this takes, and `styles.css` lays it out to match. A Snakes & Ladders board fills what is left. A Ludo board leaves some of it empty (`LUDO_AIR`): stretched over the whole screen it did not look like a Ludo board any more.
 
-- **The board is taller than it is wide** on a tall phone, up to `TALLEST` in `src/view/scene.ts`. Its squares grow taller and the tokens larger with it; the tokens, the dice and the round marks keep their true shape (`keepShape`).
 - **Tapping a token.** The finger picks the nearest token that can move, within `TAP_RADIUS`. The token grows and a ring shows where it would land; sliding to another token changes the choice, sliding away from all of them drops it, and raising the finger moves the token. A tap that falls between two tokens, nearer to one by less than `TAP_DOUBT`, only lifts the nearer one, and a second tap moves it.
-- **The colours** are those of a real Ludo board: red, green, yellow and blue, and pink and purple for the fifth and sixth player (`SEAT_COLORS`). They are written a little stronger than they are to look, because the light on the table softens them.
-- **A token that gets home** is lifted to the middle, crowned and celebrated (`homecoming` in `scene.ts`, with the rings, light and paper in `src/view/party.ts`). Its place in the yard gets a star, so the stars in a yard are the count of tokens home, with nothing to read.
+- **A token that gets home** is lifted to the middle, wears a crown for a moment and is celebrated (`homecoming` in `scene.ts`, with the rings, light and paper in `src/view/party.ts`), and the player's picture comes up with a star for each token home.
 
 ## Looks and pictures
 

@@ -25,6 +25,12 @@ const EMOTES = ['👍', '😂', '😮', '😭', '🔥', '🙏'];
 /** Heights in CSS pixels of what is drawn above and below the board; styles.css lays it out to match. Everything else is the board's. */
 const TAGS = 46;
 const TURN_BAR = 62;
+/**
+ * Height left empty round a Ludo board, for four arms and for six: it is drawn
+ * a little taller than square, and no more. A Snakes & Ladders board takes the
+ * whole screen.
+ */
+const LUDO_AIR = { 4: 128, 6: 192 };
 
 /** What the microphone button shows: ready, waiting for the microphone, recording, resting after a note, or switched off for this player. */
 export type MicState = 'idle' | 'wait' | 'recording' | 'resting' | 'off';
@@ -96,6 +102,8 @@ export class Hud {
   private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
+  /** Height left empty round the board, in CSS pixels. */
+  private air = 0;
   /** The bar under the board: its button, and the words and the colour on it. */
   private turnBar: { button: HTMLButtonElement; picture: HTMLElement; label: HTMLElement } | null = null;
   private handlers: HudHandlers | null = null;
@@ -113,6 +121,7 @@ export class Hud {
     const arms = isSnakes(state) ? (state.players.length > 4 ? 6 : 4) : state.arms;
     this.seats = seats;
     this.toWin = isSnakes(state) ? 0 : state.rules.tokensToWin;
+    this.air = isSnakes(state) ? 0 : LUDO_AIR[state.arms];
     this.handlers = handlers;
     this.viewSeat = viewSeat;
     this.panels.clear();
@@ -372,7 +381,7 @@ export class Hud {
     const style = getComputedStyle(this.root);
     const safeTop = parseFloat(style.paddingTop) || 0;
     const safeBottom = parseFloat(style.paddingBottom) || 0;
-    return { top: safeTop + TAGS, bottom: safeBottom + TAGS + TURN_BAR };
+    return { top: safeTop + TAGS + this.air / 2, bottom: safeBottom + TAGS + TURN_BAR + this.air / 2 };
   }
 
   /** Tell the panels where the board is on screen, so they can sit right against it. */

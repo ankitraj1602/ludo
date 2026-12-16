@@ -18,8 +18,7 @@ import { buildClimb, type ClimbBoard } from './climb';
 import { frame, mat, TRIM_HEIGHT, TRIM_REACH, TRIM_Y } from './dress';
 import { beam, confetti, crownGeometry, ripple, type Stage } from './party';
 
-/** The four colours of a real Ludo board, round the table as they are on one, and two more for five and six players. */
-export const SEAT_COLORS = ['#ea0410', '#00a136', '#ffd800', '#0b55ff', '#ff5cc0', '#8a35e0'];
+export const SEAT_COLORS = ['#ff5a5f', '#17c3a2', '#ffb400', '#7a5cff', '#2f9cff', '#ff77c8'];
 export const POWER_COLORS: Record<PowerKind, string> = { shield: '#4cc9ff', dash: '#ff8a1f', reroll: '#d16bff' };
 
 /** How far the camera leans back from straight overhead, in radians: less on a tall screen, where every row of pixels counts. */
@@ -31,9 +30,7 @@ export const SIDE_LAYOUT_ASPECT = 1.5;
  * Half-width of the playing surface (four arms) or its radius (six arms). The
  * board is fitted to this; the dark rim beyond it may run off the screen.
  */
-const SURFACE: Record<Arms, number> = { 4: 7.62, 6: 9.5 };
-/** The seat on which a gold star would not be seen. */
-const YELLOW = 2;
+const SURFACE: Record<Arms, number> = { 4: 7.85, 6: 9.55 };
 /** A tap this close to a token, in CSS pixels, picks it: the nearest, if there are several. */
 const TAP_RADIUS = 40;
 /** A tap between two tokens, nearer to the one than to the other by less than this, is not taken as a choice. */
@@ -45,9 +42,7 @@ const TAP_DOUBT = 10;
  * such as the cover of a folding phone, stops here and leaves the rest empty:
  * stretched any further, the board stops looking like a Ludo board.
  */
-const TALLEST = 1.9;
-/** How much larger the pieces are on a board drawn as tall as it goes. The squares grow taller there, and the pieces with them. */
-const PIECE_GROWTH = 0.32;
+const TALLEST = 1.75;
 /** The board takes its taller shape over the last part of its turn towards the player, in radians. */
 const STRETCH_WITHIN = 0.2;
 const ORIGIN = new THREE.Vector3();
@@ -84,9 +79,7 @@ const W = (p: Point, y = 0) => new THREE.Vector3(p.x, y, p.z);
 /** How much larger a token looks while the finger is on it. */
 const LIFTED = 1.4;
 /** The size of a piece that is home, where four of them stand in a row. */
-const HOME_SIZE = 0.9;
-/** And of one that waits in its yard, where there is room to be large. */
-const YARD_SIZE: Record<Arms, number> = { 4: 1.4, 6: 1.1 };
+const HOME_SIZE = 0.62;
 const groundY = (L: Layout, pos: number) => (pos < 0 ? 0.27 : pos === L.home ? 0.2 : 0.14);
 const easeInOut = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
@@ -146,10 +139,6 @@ export class BoardView {
   private following = false;
   /** The mark on the square where the token under the finger would land. */
   private landing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  /** A gold star on the place in the yard of each token that is home, by seat. */
-  private homeStars: THREE.Mesh[][] = [];
-  /** The size of a piece for the shape the board is drawn in. */
-  private piece = 1;
   private yardMats: THREE.MeshStandardMaterial[] = [];
   /** The pieces' own material, one for each seat: its gloss belongs to the look. */
   private bodyMats: THREE.MeshPhysicalMaterial[] = [];
@@ -274,7 +263,6 @@ export class BoardView {
     this.climb?.dispose();
     this.climb = null;
     this.yardMats = [];
-    this.homeStars = [];
     for (const row of this.tokens) for (const t of row) t.userData.ring.visible = false;
     if (typeof want === 'number') {
       this.layout = LAYOUT[want];
@@ -348,12 +336,8 @@ export class BoardView {
 
     const yardGeo = round ? new THREE.CylinderGeometry(2.05, 2.05, 0.2, 48) : new RoundedBoxGeometry(5.72, 0.2, 5.72, 4, 0.1);
     const panelGeo = round ? new THREE.CylinderGeometry(1.64, 1.64, 0.05, 48) : new RoundedBoxGeometry(4.5, 0.05, 4.5, 3, 0.02);
-    const padGeo = new THREE.CylinderGeometry(round ? 0.56 : 0.78, round ? 0.56 : 0.78, 0.04, 48);
+    const padGeo = new THREE.CylinderGeometry(round ? 0.46 : 0.5, round ? 0.46 : 0.5, 0.04, 40);
     this.yardMats = [];
-    this.homeStars = [];
-    const homeStar = starGeometry(0.46, 0.2);
-    const gold = new THREE.MeshStandardMaterial({ color: '#ffc21a', roughness: 0.25, emissive: '#ff9d00', emissiveIntensity: 0.35 });
-    const white = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 });
     for (let seat = 0; seat < L.arms; seat++) {
       const yardMat = new THREE.MeshStandardMaterial({
         color: SEAT_COLORS[seat],
@@ -364,15 +348,7 @@ export class BoardView {
       this.yardMats.push(yardMat);
       add(yardGeo, yardMat, W(L.yard[seat], 0.1));
       add(panelGeo, ivory, W(L.yard[seat], 0.215));
-      for (const pad of L.pads[seat]) this.keepShape(add(padGeo, seatMats[seat], W(pad, 0.25)));
-      this.homeStars.push(
-        L.pads[seat].map((pad) => {
-          const star = add(homeStar, seat === YELLOW ? white : gold, W(pad, 0.285));
-          star.visible = false;
-          this.keepShape(star);
-          return star;
-        }),
-      );
+      for (const pad of L.pads[seat]) add(padGeo, seatMats[seat], W(pad, 0.25));
 
       // Centre triangle for this seat's finished tokens.
       const [a, b, c] = L.wedge[seat];
@@ -405,9 +381,6 @@ export class BoardView {
     const bodyGeo = new THREE.LatheGeometry(profile, 36);
     const ringGeo = new THREE.TorusGeometry(0.46, 0.05, 10, 40);
     const lockGeo = new THREE.TorusGeometry(0.4, 0.035, 8, 36);
-    // A white foot under every piece, so that a red one is seen on a red square.
-    const footGeo = new THREE.CylinderGeometry(0.43, 0.45, 0.05, 36);
-    const footMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
     const crownGeo = crownGeometry();
     const crownMat = new THREE.MeshStandardMaterial({
       color: '#ffc21a',
@@ -455,13 +428,10 @@ export class BoardView {
         lock.rotation.x = Math.PI / 2;
         lock.position.y = 0.03;
         lock.visible = false;
-        const foot = new THREE.Mesh(footGeo, footMat);
-        foot.position.y = 0.01;
-        foot.receiveShadow = true;
         const crown = new THREE.Mesh(crownGeo, crownMat);
         crown.position.y = 1.06;
         crown.visible = false;
-        group.add(body, foot, ring, bubble, lock, crown);
+        group.add(body, ring, bubble, lock, crown);
         group.userData = { seat, token: i, ring, bubble, lock, crown };
         this.keepShape(group);
         this.scene.add(group);
@@ -656,7 +626,7 @@ export class BoardView {
         if (p < 0 || p === L.home) {
           out.set(this.tokens[seat][i], {
             at: W(spot(L, seat, p, i), groundY(L, p)),
-            scale: p < 0 ? this.piece * YARD_SIZE[L.arms] : HOME_SIZE,
+            scale: p < 0 ? 1 : HOME_SIZE,
           });
           continue;
         }
@@ -669,12 +639,11 @@ export class BoardView {
       group.forEach(([seat, i], k) => {
         const at = W(spot(L, seat, this.pos[seat][i], i), 0.14);
         if (group.length > 1) {
-          // Two stand one behind the other as the player sees them, since that is the way the squares are long.
-          const angle = (k / group.length) * Math.PI * 2 + Math.PI / 2 - this.azimuthTarget + (group.length > 2 ? Math.PI / 4 : 0);
+          const angle = (k / group.length) * Math.PI * 2 + Math.PI / 4;
           at.x += Math.cos(angle) * 0.24;
           at.z += Math.sin(angle) * 0.24;
         }
-        out.set(this.tokens[seat][i], { at, scale: this.piece * (group.length > 2 ? 0.66 : group.length > 1 ? 0.78 : 1) });
+        out.set(this.tokens[seat][i], { at, scale: group.length > 1 ? 0.7 : 1 });
       });
     }
     return out;
@@ -714,22 +683,7 @@ export class BoardView {
       token.position.copy(slot.at);
       token.scale.setScalar(slot.scale);
       token.rotation.set(0, 0, 0);
-    }
-    this.showHome();
-  }
-
-  /** Crown the tokens that are home, and put a star where each of them stood in the yard. */
-  private showHome(): void {
-    for (const seat of ALL_SEATS) {
-      for (let i = 0; i < TOKENS; i++) {
-        const home = !this.climb && this.active.has(seat) && this.pos[seat][i] === this.layout.home;
-        this.tokens[seat][i].userData.crown.visible = home;
-        const star = this.homeStars[seat]?.[i];
-        if (star) {
-          star.visible = home;
-          star.scale.setScalar(1);
-        }
-      }
+      token.userData.crown.visible = false;
     }
   }
 
@@ -785,7 +739,6 @@ export class BoardView {
     // one right way up, with square 1 nearest the player, whoever is looking.
     this.azimuthTarget = isSnakes(state) ? 0 : -Math.PI / 2 - viewSeat * ((2 * Math.PI) / state.arms);
     this.setBoard(isSnakes(state) ? state.mode : state.arms);
-    for (const star of this.homeStars.flat()) star.rotation.y = this.azimuthTarget;
     // Rotate the short way round from wherever the menu orbit left the camera.
     this.azimuth =
       this.azimuthTarget + Math.atan2(Math.sin(this.azimuth - this.azimuthTarget), Math.cos(this.azimuth - this.azimuthTarget));
@@ -1011,7 +964,7 @@ export class BoardView {
 
   /**
    * A token comes home: it is lifted to the middle of the board, light and
-   * paper go up round it, it is crowned, and it takes its place among the
+   * paper go up round it, it wears a crown for as long, and it takes its place among the
    * others that are home. The player has worked for this; it is the one
    * moment of the game that is allowed to take its time.
    */
@@ -1021,7 +974,7 @@ export class BoardView {
     const from = token.position.clone();
     const size = token.scale.x;
     const peak = new THREE.Vector3(0, 1.5, 0);
-    const big = this.piece * 2.3;
+    const big = 2.3;
     token.userData.lock.visible = token.userData.bubble.visible = false;
     sfx.rise();
     await this.tween(460, (k) => {
@@ -1055,13 +1008,8 @@ export class BoardView {
       token.scale.setScalar(big + (HOME_SIZE - big) * k);
     });
     token.rotation.y = 0;
+    token.userData.crown.visible = false;
     ripple(this.stage, to.clone().setY(0.32), '#ffffff', 1.4, 380);
-    // And its star lights up in the yard.
-    const star = this.homeStars[seat]?.[i];
-    if (star) {
-      star.visible = true;
-      await this.tween(260, (k) => star.scale.setScalar(Math.max(0.001, k + Math.sin(Math.PI * k) * 0.7)), easeOut);
-    }
   }
 
   private async hop(seat: number, i: number, from: number, to: number, dash: boolean): Promise<void> {
@@ -1078,7 +1026,7 @@ export class BoardView {
       const a = token.position.clone();
       const b = W(spot(L, seat, p, i), groundY(L, p));
       const scale = token.scale.x;
-      const target = this.piece;
+      const target = 1;
       await this.tween(
         dash ? 70 : 125,
         (k) => {
@@ -1172,7 +1120,7 @@ export class BoardView {
       token.position.lerpVectors(from, to, k);
       token.position.y += Math.sin(Math.PI * k) * 3;
       token.rotation.z = Math.PI * 2 * k;
-      token.scale.setScalar(scale + (this.piece - scale) * k);
+      token.scale.setScalar(scale + (1 - scale) * k);
     });
     token.rotation.z = 0;
     token.userData.bubble.visible = false;
@@ -1379,11 +1327,6 @@ export class BoardView {
     // The frame loop sets the camera up, since the board grows taller as it turns to face the player.
     this.stretched = NaN;
     this.climb?.paint(stretch);
-    const piece = 1 + (PIECE_GROWTH * (stretch - 1)) / (TALLEST - 1);
-    if (piece !== this.piece) {
-      this.piece = piece;
-      if (!this.tweens.size) this.placeAll();
-    }
 
     // Where the board will be once it has come to rest, for the panels to sit against.
     const toPixels = (y: number) => ((1 - y) / 2) * h;
