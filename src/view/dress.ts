@@ -2,11 +2,13 @@
 // inlay between them, in the look that is chosen (see theme.ts).
 
 import * as THREE from 'three';
-import { table } from '../theme';
+import { TABLES, type TableLook, table } from '../theme';
 
 /** The inlay round the floor of a board: a slab a little lower than the floor, which covers all of it but its edge. */
 export const TRIM_HEIGHT = 0.11;
 export const TRIM_Y = -0.05;
+/** Snakes & Ladders is played on one board in every look: blue and gold, on which its drawings show best. Only Ludo's board changes with the look. */
+export const CLIMB_LOOK = TABLES.royal;
 /** How far the inlay reaches out past the floor on each side. */
 export const TRIM_REACH = 0.22;
 
@@ -22,8 +24,7 @@ export interface Frame {
 }
 
 /** The materials of a board's frame. They belong to whoever asks, to dispose of with the board. */
-export function frame(): Frame {
-  const look = table();
+export function frame(look: TableLook = table()): Frame {
   return {
     base: mat(look.base, look.baseRough, look.baseMetal),
     floor: mat(look.floor, 0.8),

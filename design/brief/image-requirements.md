@@ -2,14 +2,16 @@
 
 This page is for whoever makes the pictures: a designer, or you with an AI tool. It can be sent as it is, together with the four template pictures in this folder.
 
+> **Changed on 16 December 2026:** no board and no gotis are needed. The app keeps its own. What is needed is the **name logo (3)** and the **app icon (4)**, and the **store banner (5)** before we publish. Sections 3 and 4 stay here in case that changes.
+
 **The game in one line:** Ludo Baithak is a Ludo and Snakes & Ladders game for phones, for families and friends in India. It should look premium, warm and bright, and be clear to people who read little.
 
 ## 1. Everything at a glance
 
 | No. | Picture | Size in pixels (wide x high) | Format | Background | Needed? |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **Ludo board** | 3000 x 3750 (long) **or** 3000 x 3000 (square) | PNG | Filled | **Yes, first** |
-| 2 | **Gotis** (pieces), 4 colours | 512 x 768 each | PNG | Transparent | **Yes**, if they should match the new board |
+| 1 | **Ludo board** | 3000 x 3750 (long) **or** 3000 x 3000 (square) | PNG | Filled | No, the app keeps its own |
+| 2 | **Gotis** (pieces), 4 colours | 512 x 768 each | PNG | Transparent | No, the app keeps its own |
 | 3 | **Name logo** "Ludo बैठक" | 3000 x 1200 | PNG | Transparent | **Yes** |
 | 4 | **App icon** | 1024 x 1024 | PNG | Filled, no transparency | **Yes** |
 | 5 | **Store banner** | 1024 x 500 | PNG or JPG | Filled, no transparency | Before we publish |
@@ -17,7 +19,7 @@ This page is for whoever makes the pictures: a designer, or you with an AI tool.
 | 7 | Background behind the board | 1440 x 3200 | PNG or JPG | Filled | Optional |
 | 8 | App icon in two layers | 1024 x 1024 each, two files | PNG | One transparent, one filled | Optional |
 
-One board is used for **all three themes** of the app, so only one board picture is needed. The app has a dark green, a dark blue and a near-white theme, so the board must look good on all three.
+The app has a dark green, a dark blue and a near-white theme, so the logo must look good on all three.
 
 ## 2. Rules for every picture
 

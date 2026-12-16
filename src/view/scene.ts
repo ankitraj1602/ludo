@@ -37,12 +37,11 @@ const TAP_RADIUS = 40;
 const TAP_DOUBT = 10;
 /**
  * A phone screen is far taller than a square board. So in a game the board is
- * drawn taller than its true shape, to fill the height it is given, up to this
- * many times. That fills an ordinary phone (9:19.5 to 9:20). A narrower screen,
- * such as the cover of a folding phone, stops here and leaves the rest empty:
- * stretched any further, the board stops looking like a Ludo board.
+ * drawn taller than its true shape, to use the height it is given, up to this
+ * many times. A Ludo board is stretched only a little: any further, and it no
+ * longer looks like one. A Snakes & Ladders board has no shape to keep.
  */
-const TALLEST = 1.75;
+const TALLEST = { ludo: 1.25, climb: 1.75 };
 /** The board takes its taller shape over the last part of its turn towards the player, in radians. */
 const STRETCH_WITHIN = 0.2;
 const ORIGIN = new THREE.Vector3();
@@ -1322,7 +1321,8 @@ export class BoardView {
     // In a game on a tall screen the board is drawn taller, as far as the window
     // has room for and TALLEST allows, so that it uses the height it is given.
     const box = bounds(hi);
-    const stretch = this.menuMode || wide ? 1 : Math.max(1, Math.min(TALLEST, (top - bottom) / (box.maxY - box.minY)));
+    const stretch =
+      this.menuMode || wide ? 1 : Math.max(1, Math.min(this.climb ? TALLEST.climb : TALLEST.ludo, (top - bottom) / (box.maxY - box.minY)));
     this.fit = { stretch, board: (box.maxY + box.minY) / 2, window: (top + bottom) / 2 };
     // The frame loop sets the camera up, since the board grows taller as it turns to face the player.
     this.stretched = NaN;

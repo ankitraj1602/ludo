@@ -1423,6 +1423,21 @@ select.input option {
 .six .panel.mr {
   max-width: 34vw;
 }
+/* A Snakes & Ladders board has squares in its corners, so there the tags of five or six make two rows above it. */
+@media not (min-aspect-ratio: 3 / 2) {
+  .two-rows .panel.ml,
+  .two-rows .panel.mr {
+    top: auto;
+    bottom: calc(100% - var(--board-top) + 4px);
+  }
+  .two-rows .panel.tl,
+  .two-rows .panel.tr {
+    bottom: calc(100% - var(--board-top) + 46px);
+  }
+  .two-rows .topbar {
+    top: calc(var(--board-top) - 85px);
+  }
+}
 .who {
   appearance: none;
   display: flex;

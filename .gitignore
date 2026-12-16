@@ -7,3 +7,8 @@ scripts/.models/
 
 # Cloudflare: local server state and build output
 .wrangler/
+
+# A signing key never belongs here.
+*.jks
+*.keystore
+*.p12

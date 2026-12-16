@@ -24,13 +24,8 @@ const SLOTS: Record<number, string[]> = {
 const EMOTES = ['👍', '😂', '😮', '😭', '🔥', '🙏'];
 /** Heights in CSS pixels of what is drawn above and below the board; styles.css lays it out to match. Everything else is the board's. */
 const TAGS = 46;
+const SECOND_ROW = 42;
 const TURN_BAR = 62;
-/**
- * Height left empty round a Ludo board, for four arms and for six: it is drawn
- * a little taller than square, and no more. A Snakes & Ladders board takes the
- * whole screen.
- */
-const LUDO_AIR = { 4: 128, 6: 192 };
 
 /** What the microphone button shows: ready, waiting for the microphone, recording, resting after a note, or switched off for this player. */
 export type MicState = 'idle' | 'wait' | 'recording' | 'resting' | 'off';
@@ -102,8 +97,8 @@ export class Hud {
   private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
-  /** Height left empty round the board, in CSS pixels. */
-  private air = 0;
+  /** Two rows of tags above the board, not one. */
+  private twoRows = false;
   /** The bar under the board: its button, and the words and the colour on it. */
   private turnBar: { button: HTMLButtonElement; picture: HTMLElement; label: HTMLElement } | null = null;
   private handlers: HudHandlers | null = null;
@@ -121,7 +116,7 @@ export class Hud {
     const arms = isSnakes(state) ? (state.players.length > 4 ? 6 : 4) : state.arms;
     this.seats = seats;
     this.toWin = isSnakes(state) ? 0 : state.rules.tokensToWin;
-    this.air = isSnakes(state) ? 0 : LUDO_AIR[state.arms];
+    this.twoRows = isSnakes(state) && arms === 6;
     this.handlers = handlers;
     this.viewSeat = viewSeat;
     this.panels.clear();
@@ -199,6 +194,7 @@ export class Hud {
     nodes.push(this.toasts, this.peekBox, this.note);
     this.root.replaceChildren(...nodes);
     this.root.classList.toggle('six', arms === 6);
+    this.root.classList.toggle('two-rows', this.twoRows);
     this.update(state);
     for (const info of seats) if (info.link) this.setLink(info.seat, info.link);
   }
@@ -374,14 +370,15 @@ export class Hud {
    * Space the board must leave free, in CSS pixels, on a screen that is
    * taller than wide: a row of tags above it, and below it another and the
    * bar of the turn, plus the device's own safe areas. With six players the
-   * two in the middle have their tags in the corners that a round board
-   * leaves empty, and need no room of their own.
+   * two in the middle have their tags in the corners that a round Ludo board
+   * leaves empty. A Snakes & Ladders board has squares in its corners, so
+   * there they get a row of their own.
    */
   insets(): { top: number; bottom: number } {
     const style = getComputedStyle(this.root);
     const safeTop = parseFloat(style.paddingTop) || 0;
     const safeBottom = parseFloat(style.paddingBottom) || 0;
-    return { top: safeTop + TAGS + this.air / 2, bottom: safeBottom + TAGS + TURN_BAR + this.air / 2 };
+    return { top: safeTop + TAGS + (this.twoRows ? SECOND_ROW : 0), bottom: safeBottom + TAGS + TURN_BAR };
   }
 
   /** Tell the panels where the board is on screen, so they can sit right against it. */

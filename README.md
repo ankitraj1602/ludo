@@ -218,14 +218,14 @@ What is kept about a player is little: on the phone, their name, records, medals
 
 ## The board on a phone
 
-Above the board there is one row with two small tags (a picture and a name) and the menu button; below it, the other two tags; and at the bottom the button to roll. Sound, speed and leaving are in the menu. `insets` in `src/ui/hud.ts` is the room all this takes, and `styles.css` lays it out to match. A Snakes & Ladders board fills what is left. A Ludo board leaves some of it empty (`LUDO_AIR`): stretched over the whole screen it did not look like a Ludo board any more.
+Above the board there is one row with two small tags (a picture and a name) and the menu button; below it, the other two tags; and at the bottom the button to roll. Sound, speed and leaving are in the menu. `insets` in `src/ui/hud.ts` is the room all this takes, and `styles.css` lays it out to match. With five or six players a Snakes & Ladders board has two rows of tags above it, so that none covers a square. It fills what is left. A Ludo board is drawn a quarter taller than wide and no more (`TALLEST` in `src/view/scene.ts`), and sits in the middle: stretched over the whole screen it did not look like a Ludo board any more.
 
 - **Tapping a token.** The finger picks the nearest token that can move, within `TAP_RADIUS`. The token grows and a ring shows where it would land; sliding to another token changes the choice, sliding away from all of them drops it, and raising the finger moves the token. A tap that falls between two tokens, nearer to one by less than `TAP_DOUBT`, only lifts the nearer one, and a second tap moves it.
 - **A token that gets home** is lifted to the middle, wears a crown for a moment and is celebrated (`homecoming` in `scene.ts`, with the rings, light and paper in `src/view/party.ts`), and the player's picture comes up with a star for each token home.
 
 ## Looks and pictures
 
-The game has three looks, which a player chooses under Me, then Themes: Jewel (dark lacquer and brass, the first one), Modern (deep blue with a lit edge) and Royal (white marble, lapis and gold, the light one, for reading in daylight). A look changes colours and materials and nothing else: every screen is laid out the same in all three, and the colours that tell the players apart never change. The choice is kept on the phone.
+The game has three looks, which a player chooses under Me, then Themes: Jewel (dark lacquer and brass, the first one), Modern (deep blue with a lit edge) and Royal (white marble, lapis and gold, the light one, for reading in daylight). The Ludo board is a different one in each look; the Snakes & Ladders board is the same blue and gold one in all three (`CLIMB_LOOK` in `src/view/dress.ts`). A look changes colours and materials and nothing else: every screen is laid out the same in all three, and the colours that tell the players apart never change. The choice is kept on the phone.
 
 - The colours of the screens are in `src/ui/styles.css`, one block of named values for each look; the rest of the file uses the names only. `src/theme.ts` keeps the choice, sets the `data-theme` attribute that picks the block, and holds what the 3D table is made of in each look (`TABLES`). `src/view/dress.ts` turns that into the materials both boards are built from, and the boards are built again when the look changes.
 - A new look is a block in `styles.css`, an entry in `TABLES`, its id in `THEME_IDS` and its name in the catalogue. A test fails if a look has no table.
@@ -281,7 +281,11 @@ The arena reports wins and, for every game, how it unfolded: turns, captures, ch
 
 ## Android
 
-Requires Android Studio (SDK) and a JDK. `JAVA_HOME` must point at the JDK folder itself, not its `bin`.
+**The APK comes from GitHub.** Every push to `main` that changes the app builds it (`.github/workflows/apk.yml`), and so does **Actions, Android app, Run workflow**. The file is at the foot of the run's page, under **Artifacts**, for 30 days; it takes a GitHub login to download. GitHub then opens it on an emulated phone and fails the run if it does not stay open. It is built for trying out: it plays online through the staging server and shows test advertisements.
+
+**Signing.** The key is made once, on the owner's computer, with `powershell -ExecutionPolicy Bypass -File scripts\signing-key.ps1`, and put on GitHub as two secrets of the repository, `SIGNING_KEY` and `SIGNING_PASSWORD`. It is never in the repository. Until it is there, every APK is signed with a throwaway key and has `test-key` in its name: it installs, but an app from another build has to be removed from the phone first. The same key signs what goes to the Play Store; Google can replace it if it is lost.
+
+Building it on this computer instead requires Android Studio (SDK) and a JDK. `JAVA_HOME` must point at the JDK folder itself, not its `bin`.
 
 ```
 npm run android         # build the web app and copy it into android/

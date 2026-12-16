@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { lastSquare, type Track } from '../engine/snakes';
 import { type ArtId, artOf, picture } from './art';
-import { frame, mat, TRIM_HEIGHT, TRIM_REACH, TRIM_Y } from './dress';
+import { CLIMB_LOOK, frame, mat, TRIM_HEIGHT, TRIM_REACH, TRIM_Y } from './dress';
 
 /** Width of the grid of squares, in the units of the Ludo board, so that both fill the screen alike. */
 const GRID = 15;
@@ -85,7 +85,7 @@ export function buildClimb(track: Track): ClimbBoard {
   const at = (n: number, y: number) => new THREE.Vector3(centre(n).x, y, centre(n).z);
 
   const group = new THREE.Group();
-  const { base, floor, trim, square } = frame();
+  const { base, floor, trim, square } = frame(CLIMB_LOOK);
   const add = (
     geo: THREE.BufferGeometry,
     material: THREE.Material,

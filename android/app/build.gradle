@@ -13,7 +13,8 @@ android {
     defaultConfig {
         applicationId "com.sandboxmoney.ludobaithak"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
+        // Every APK that GitHub builds has a higher number than the one before: a phone and the store take it as newer.
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -22,8 +23,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // The key is not in this repository. GitHub hands it over while it builds (.github/workflows/apk.yml).
+    def signingKeyFile = System.getenv('SIGNING_KEY_FILE')
+    signingConfigs {
+        if (signingKeyFile) {
+            upload {
+                storeFile file(signingKeyFile)
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'ludo'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            // Without the key it is signed with the throwaway one of the computer that builds it: good for trying out, refused by the store.
+            signingConfig signingKeyFile ? signingConfigs.upload : signingConfigs.debug
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
