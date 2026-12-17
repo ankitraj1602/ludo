@@ -14,6 +14,7 @@ import { type AnyState, hasLeft, inTeams, isSnakes, seatOnTurn } from '../src/en
 import { verifyGame } from '../src/fair';
 import {
   type ClientMsg,
+  type FaceId,
   type FriendRecord,
   PID_LENGTH,
   PING,
@@ -66,6 +67,8 @@ class Phone {
   log: Action[] = [];
   /** The voice notes this phone was sent: who spoke, and how much sound came. */
   voices: { seat: number; size: number }[] = [];
+  /** The picture its player chose. */
+  face?: FaceId;
   private ws!: WebSocket;
 
   /** `key`: that of another phone, for the same player coming back. */
@@ -97,7 +100,7 @@ class Phone {
         if (note) this.voices.push({ seat: note.who, size: note.sound.byteLength });
       };
       ws.onopen = () => {
-        this.say({ t: 'hello', v: PROTOCOL, key: this.key, name: this.name });
+        this.say({ t: 'hello', v: PROTOCOL, key: this.key, name: this.name, face: this.face });
         resolve(this);
       };
     });
@@ -486,6 +489,26 @@ async function main(): Promise<void> {
     );
     await sleep(300);
     check('the table closes when the game is over', a.closed === 4000 && b.closed === 4000, `${a.closed} ${b.closed}`);
+  });
+
+  await scenario('What players see of each other', async () => {
+    const asha = new Phone('Asha');
+    asha.face = 'p5';
+    const omar = new Phone('Omar');
+    await asha.connect('play/duel');
+    await omar.connect('play/duel');
+    const start = await omar.have('start');
+    const hers = start.seats.find((s) => s.name === 'Asha');
+    check('the picture a player chose is on their seat', hers?.face === 'p5', String(hers?.face));
+    check('and a player who chose none has none', start.seats.find((s) => s.name === 'Omar')?.face === undefined);
+    const told = omar.next(['about']);
+    omar.say({ t: 'about', seat: hers?.seat ?? -1 });
+    const { seat, about } = await told;
+    check('and whoever asks is told how many games they have played and won', seat === hers?.seat && !!about, JSON.stringify(about));
+    for (const p of [asha, omar]) {
+      p.say({ t: 'bye' });
+      p.drop();
+    }
   });
 
   await scenario('Voice notes among four strangers', async () => {
