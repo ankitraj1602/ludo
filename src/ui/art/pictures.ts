@@ -1,6 +1,5 @@
 // The two large pictures, Ludo and Snakes & Ladders, in each of the three
-// looks. They were made with a picture generator, as was the lettering of the
-// logo as far as we know: everything else is drawn in this repository. That has to be
+// looks. They were made with a picture generator, as was the logo: everything else is drawn in this repository. That has to be
 // said in the Play Console wherever one of them, or a screenshot that shows
 // one, is put in the store (see the README, "Looks and pictures").
 

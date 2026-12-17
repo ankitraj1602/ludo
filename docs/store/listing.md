@@ -110,4 +110,4 @@ For players aged 13 and over. Questions or trouble: support@sandboxmoney.com
 | Feature graphic | 1024 × 500 | waits for the logo |
 | Phone screenshots | 2 to 8, 1080 × 1920 or taller | taken from the phone, kept in `docs/store/screenshots/` |
 
-The large Ludo and Snakes & Ladders pictures inside the app were made with an AI picture generator. Declare every screenshot that shows one when it is uploaded. If the logo, icon or banner is made with an AI tool, declare that too.
+The large Ludo and Snakes & Ladders pictures inside the app were made with an AI picture generator. Declare every screenshot that shows one when it is uploaded. The logo was made with GPT, and the app icon from its parts: declare the icon, and the banner and every screenshot that shows the logo.

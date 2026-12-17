@@ -11,4 +11,4 @@
 
 After a change: `node design/logo/final/logo.mjs && node design/logo/final/icon.mjs && node design/logo/final/export.mjs`.
 
-Who or what made `received.webp` is not written down yet. If it was an AI tool, the icon, the banner and screenshots that show the logo have to be declared in the Play Console, and the tool's terms have to allow use in a commercial app.
+`received.webp` was made with GPT (OpenAI), as the owner said on 17 December 2026. So the icon, the banner and every screenshot that shows the logo have to be declared as made with AI in the Play Console.
