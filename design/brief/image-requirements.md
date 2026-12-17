@@ -2,7 +2,7 @@
 
 This page is for whoever makes the pictures: a designer, or you with an AI tool. It can be sent as it is, together with the four template pictures in this folder.
 
-> **Changed on 16 December 2026:** no board and no gotis are needed. The app keeps its own. What is needed is the **name logo (3)** and the **app icon (4)**, and the **store banner (5)** before we publish. Sections 3 and 4 stay here in case that changes.
+> **Changed on 17 December 2026:** the logo has arrived and the app icon is made from it (`design/logo/final/`). The app keeps its own board and gotis. Only the **store banner (5)** is still open. The rest of this page stays here in case that changes.
 
 **The game in one line:** Ludo Baithak is a Ludo and Snakes & Ladders game for phones, for families and friends in India. It should look premium, warm and bright, and be clear to people who read little.
 

@@ -28,6 +28,7 @@ import { setTheme, THEME_IDS, theme } from '../../theme';
 import { sfx } from '../../view/audio';
 import { type Hearing, setVoice, unmute, voiceSettings } from '../../voice/settings';
 import { portrait } from '../art/faces';
+import { logo } from '../art/logo';
 import { personPicture } from '../art/people';
 import { picture } from '../art/pictures';
 import { type Child, h, store } from '../dom';
@@ -75,12 +76,7 @@ export function homeScreen(app: Shell): void {
       h('span', { class: 'enter' }, icon('arrow')),
     );
 
-  app.page(
-    'play',
-    h('h1', { class: 'logo' }, m.logo[0], ' ', h('span', {}, m.logo[1])),
-    shortcut,
-    h('div', { class: 'games' }, game('ludo'), game('snakes')),
-  );
+  app.page('play', h('h1', {}, logo()), shortcut, h('div', { class: 'games' }, game('ludo'), game('snakes')));
 }
 
 /** One of the two games: its picture, and the four ways to play it. */

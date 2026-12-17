@@ -791,10 +791,30 @@ h3 {
   font-weight: 700;
 }
 .logo {
-  font-size: 36px;
-  font-weight: 800;
-  line-height: 1.2;
-  text-align: center;
+  display: block;
+  width: min(270px, 74%);
+  height: auto;
+  margin: 0 auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* While something is waited for, it breathes. */
+.logo.waiting {
+  width: min(300px, 82%);
+  animation: breathe 2.4s ease-in-out infinite;
+}
+/* In a game, over a board that leaves room for it. hud.ts says how much there is. */
+.logo.over {
+  position: absolute;
+  left: 50%;
+  top: var(--logo-middle);
+  width: auto;
+  height: var(--logo-height);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.logo[hidden] {
+  display: none;
 }
 /* Devanagari letters hang from one line that runs through the word: spaced out, the line breaks into pieces. A number to type stays spaced. */
 html:lang(hi) :not(.code-input) {
@@ -808,7 +828,7 @@ html:lang(hi) :not(.code-input) {
   margin: 0 auto;
 }
 .welcome .logo {
-  font-size: 44px;
+  width: 100%;
 }
 .welcome .ico.big {
   width: 44px;
@@ -819,10 +839,6 @@ html:lang(hi) :not(.code-input) {
 .welcome .btn {
   width: 100%;
   letter-spacing: 0;
-}
-/* The second half is in Devanagari, whose letters hang from one line: it is never spaced out. */
-.logo span {
-  color: var(--accent);
 }
 .tag {
   text-align: center;
@@ -1250,14 +1266,47 @@ select.input option {
   margin-left: 10px;
 }
 
-.spinner {
-  width: 34px;
-  height: 34px;
-  margin: 8px auto;
+/* Waiting for the server: the whole screen, as a page is, and not a card over the table. */
+.screen:has(.loading) {
+  background: var(--canvas);
+}
+.card:has(.loading) {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  text-align: center;
+}
+.hops {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 0 4px;
+}
+.hops i {
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  border: 4px solid var(--line);
-  border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
+  background: #d3202a;
+  box-shadow: inset -2px -3px 4px rgb(0 0 0 / 0.28);
+  animation: hop 1.2s ease-in-out infinite;
+}
+.hops i:nth-child(2) {
+  background: #1f9a3a;
+  animation-delay: 0.15s;
+}
+.hops i:nth-child(3) {
+  background: #f9b90f;
+  animation-delay: 0.3s;
+}
+.hops i:nth-child(4) {
+  background: #1769d8;
+  animation-delay: 0.45s;
 }
 
 .flash {
@@ -2294,9 +2343,25 @@ p.legend .ico:not(:first-child) {
     transform: translateY(6px) scale(0.95);
   }
 }
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@keyframes hop {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-14px);
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.035);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hops i,
+  .logo.waiting {
+    animation: none;
   }
 }
 @keyframes floatUp {

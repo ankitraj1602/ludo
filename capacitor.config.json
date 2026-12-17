@@ -2,12 +2,12 @@
   "appId": "com.sandboxmoney.ludobaithak",
   "appName": "Ludo Baithak",
   "webDir": "dist",
-  "backgroundColor": "#0b1026",
+  "backgroundColor": "#0e1513",
   "android": {
-    "backgroundColor": "#0b1026"
+    "backgroundColor": "#0e1513"
   },
   "ios": {
-    "backgroundColor": "#0b1026",
+    "backgroundColor": "#0e1513",
     "contentInset": "never"
   }
 }

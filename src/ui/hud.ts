@@ -10,8 +10,9 @@ import { m } from '../i18n';
 import type { SeatInfo } from '../session';
 import type { Link } from '../table/protocol';
 import { sfx } from '../view/audio';
-import { type ScreenRect, SEAT_COLORS } from '../view/scene';
+import { type ScreenRect, SEAT_COLORS, SIDE_LAYOUT_ASPECT } from '../view/scene';
 import { portrait } from './art/faces';
+import { logo } from './art/logo';
 import { type Child, h } from './dom';
 import { type IconId, icon } from './icons';
 import { likeness } from './widgets';
@@ -25,6 +26,8 @@ const EMOTES = ['👍', '😂', '😮', '😭', '🔥', '🙏'];
 /** Heights in CSS pixels of what is drawn above and below the board; styles.css lays it out to match. Everything else is the board's. */
 const TAGS = 46;
 const SECOND_ROW = 42;
+/** The logo stands over the tags if there is at least this much room for it, and takes no more than the second. */
+const LOGO_ROOM = [64, 108];
 const TURN_BAR = 62;
 
 /** What the microphone button shows: ready, waiting for the microphone, recording, resting after a note, or switched off for this player. */
@@ -97,6 +100,8 @@ export class Hud {
   private note = h('div', { class: 'banner', hidden: true });
   private seats: SeatInfo[] = [];
   private toWin = 4;
+  /** The logo, over a board that leaves room for it. */
+  private logo = logo('over');
   /** Two rows of tags above the board, not one. */
   private twoRows = false;
   /** The bar under the board: its button, and the words and the colour on it. */
@@ -133,7 +138,8 @@ export class Hud {
     }
     this.note = h('div', { class: 'banner', hidden: true });
 
-    nodes.push(this.menu(handlers));
+    this.logo.hidden = true;
+    nodes.push(this.logo, this.menu(handlers));
 
     // Under the board: whose turn it is, as a button that rolls the die when the turn is this phone's. Beside it,
     // in a game with people on other phones, the microphone and the reactions.
@@ -385,6 +391,11 @@ export class Hud {
   setBoard(board: ScreenRect): void {
     this.root.style.setProperty('--board-top', `${Math.round(board.top)}px`);
     this.root.style.setProperty('--board-bottom', `${Math.round(board.bottom)}px`);
+    const safeTop = parseFloat(getComputedStyle(this.root).paddingTop) || 0;
+    const room = board.top - TAGS - (this.twoRows ? SECOND_ROW : 0) - safeTop;
+    this.logo.hidden = room < LOGO_ROOM[0] || window.innerWidth >= SIDE_LAYOUT_ASPECT * window.innerHeight;
+    this.root.style.setProperty('--logo-height', `${Math.round(Math.min(LOGO_ROOM[1], room - 14))}px`);
+    this.root.style.setProperty('--logo-middle', `${Math.round(safeTop + room / 2)}px`);
   }
 
   update(state: AnyState): void {

@@ -14,9 +14,9 @@ import { cleanMoveCode, isKey, MOVE_LENGTH } from '../../table/protocol';
 import { h, store } from '../dom';
 import { icon } from '../icons';
 import type { Shell } from '../shell';
-import { button } from '../widgets';
+import { button, loading } from '../widgets';
 
-const working = (app: Shell): void => app.dialog(h('h2', {}, m.data.working), h('div', { class: 'spinner' }));
+const working = (app: Shell): void => app.dialog(loading(m.data.working));
 
 function problem(app: Shell, text: string): void {
   app.dialog(

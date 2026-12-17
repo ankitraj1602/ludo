@@ -36,12 +36,12 @@ const TAP_RADIUS = 40;
 /** A tap between two tokens, nearer to the one than to the other by less than this, is not taken as a choice. */
 const TAP_DOUBT = 10;
 /**
- * A phone screen is far taller than a square board. So in a game the board is
- * drawn taller than its true shape, to use the height it is given, up to this
- * many times. A Ludo board is stretched only a little: any further, and it no
- * longer looks like one. A Snakes & Ladders board has no shape to keep.
+ * A phone screen is far taller than a square board. So in a game a Snakes &
+ * Ladders board is drawn taller than its true shape, to use the height it is
+ * given, up to this many times. A Ludo board never is: stretched, it does not
+ * look like one.
  */
-const TALLEST = { ludo: 1.25, climb: 1.75 };
+const TALLEST = { ludo: 1, climb: 1.75 };
 /** The board takes its taller shape over the last part of its turn towards the player, in radians. */
 const STRETCH_WITHIN = 0.2;
 const ORIGIN = new THREE.Vector3();
@@ -1318,7 +1318,7 @@ export class BoardView {
     }
     this.distance = hi;
 
-    // In a game on a tall screen the board is drawn taller, as far as the window
+    // In a game on a tall screen the board may be drawn taller, as far as the window
     // has room for and TALLEST allows, so that it uses the height it is given.
     const box = bounds(hi);
     const stretch =

@@ -18,6 +18,10 @@ startLanguage();
 
 const view = new BoardView(document.getElementById('stage') as HTMLCanvasElement);
 // Who the player is has to be known before the first screen, which lists their groups.
-void Promise.all([identify(), readyPictures()]).finally(
-  () => new App(view, document.getElementById('ui')!, document.getElementById('hud')!),
-);
+void Promise.all([identify(), readyPictures()]).finally(() => {
+  new App(view, document.getElementById('ui')!, document.getElementById('hud')!);
+  // The logo that index.html shows until now fades off the first screen.
+  const start = document.getElementById('start');
+  if (start) start.style.opacity = '0';
+  setTimeout(() => start?.remove(), 300);
+});

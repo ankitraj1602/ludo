@@ -11,12 +11,14 @@ import { FORMATS, type FormatId } from '../../matchmaking/protocol';
 import { groupLink, inviteLink } from '../../platform';
 import { cleanCode, cleanFace, cleanName, familyOf, type LobbyInfo, ROOM_BOTS, type Settings } from '../../table/protocol';
 import { SEAT_COLORS } from '../../view/scene';
+import { logo } from '../art/logo';
 import { type Child, h } from '../dom';
 import { icon } from '../icons';
 import type { Shell } from '../shell';
 import {
   button,
   check,
+  hops,
   levelChoices,
   likeness,
   modePicker,
@@ -42,6 +44,7 @@ export function seekingScreen(app: Shell, format: FormatId, lobby: LobbyInfo | n
   const clock = h('b', { class: 'countdown' });
   const face = (mark: Child, label: string, cls = '') => h('div', { class: `pick ${cls}` }, h('span', { class: 'face' }, mark), label);
   app.sheet(m.online.seekTitle, () => app.game(familyOf(FORMATS[format].mode)), [
+    logo('waiting'),
     h(
       'div',
       { class: 'group seeking' },
@@ -157,13 +160,7 @@ export function roomScreen(app: Shell, lobby: LobbyInfo): void {
   app.sheet(
     ours ? m.room.ours : owner ? m.room.mine : m.room.numbered(code),
     () => app.friends(),
-    [
-      invite,
-      people,
-      choices,
-      !owner && h('div', { class: 'spinner' }),
-      !owner && h('p', { class: 'fine' }, m.room.waitingFor(names[0] ?? m.room.yourFriend)),
-    ],
+    [invite, people, choices, !owner && hops(), !owner && h('p', { class: 'fine' }, m.room.waitingFor(names[0] ?? m.room.yourFriend))],
     owner ? button(m.play, start, 'primary big') : undefined,
   );
 }

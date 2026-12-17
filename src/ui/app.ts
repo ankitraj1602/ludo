@@ -42,6 +42,7 @@ import { noteFinish, noteStart } from '../stats';
 import { type About, type ClientMsg, CODE_LENGTH, cleanCode, type Family, type LobbyInfo } from '../table/protocol';
 import { sfx } from '../view/audio';
 import { type BoardView, SEAT_COLORS } from '../view/scene';
+import { logo } from './art/logo';
 import { type Child, h } from './dom';
 import { Hud } from './hud';
 import { type IconId, icon } from './icons';
@@ -67,7 +68,7 @@ import { diceReport, fillScores, lastWord, verdict } from './screens/result';
 import { profileScreen, setupScreen, shuffled } from './screens/setup';
 import type { Shell, Tab } from './shell';
 import { VoiceDesk } from './voice';
-import { button, counts, flash, kindLabel, likeness, myName, playerCard } from './widgets';
+import { button, counts, flash, kindLabel, likeness, loading, myName, playerCard } from './widgets';
 
 /** Games with strangers: computer players in the empty seats are easy ones, so that the people have the better of it. */
 const MATCH_LEVEL: Level = 'easy';
@@ -165,7 +166,7 @@ export class App implements Shell, Host {
         h(
           'div',
           { class: 'page-body welcome' },
-          h('h1', { class: 'logo' }, m.logo[0], ' ', h('span', {}, m.logo[1])),
+          h('h1', {}, logo()),
           icon('globe', 'big'),
           ...choices.map((id, i) =>
             h(
@@ -786,7 +787,7 @@ export class App implements Shell, Host {
       again: m.online.again,
       back: m.online.goingBack,
     };
-    this.dialog(h('h2', {}, text[what]), h('div', { class: 'spinner' }));
+    this.dialog(loading(text[what]));
   }
 
   seeking(format: FormatId, lobby: LobbyInfo | null): void {

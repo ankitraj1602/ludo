@@ -12,6 +12,7 @@ import { canShare, share } from '../platform';
 import { playerName } from '../player';
 import { cleanName, type FaceId, type Family, familyOf, NAME_LENGTH } from '../table/protocol';
 import { sfx } from '../view/audio';
+import { logo } from './art/logo';
 import { personPicture } from './art/people';
 import { type Child, h, store } from './dom';
 import { type IconId, icon } from './icons';
@@ -205,3 +206,10 @@ export function shareRow(text: string, link: string | null, code?: string): HTML
     copy && button(link ? m.share.copyLink : m.share.copyCode, () => void navigator.clipboard?.writeText(copy).then(() => flash(m.copied))),
   );
 }
+
+/** Four pieces hopping one after the other: something is on its way. */
+export const hops = (): HTMLElement => h('div', { class: 'hops', 'aria-hidden': 'true' }, ...[0, 1, 2, 3].map(() => h('i', {})));
+
+/** What is shown while the server is asked for something: the logo, what is being waited for, and the hopping pieces. */
+export const loading = (what: string): HTMLElement =>
+  h('div', { class: 'loading', role: 'status' }, logo('waiting'), h('h2', {}, what), hops());
